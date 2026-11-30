@@ -24,6 +24,8 @@ export interface ProductLine {
   product_id: number
   code: string
   name: string
+  /** Nota del producto en el catálogo (p. ej. tipo de conexión). */
+  product_notes?: string
   quantity: number
   sent?: number
   pending?: number

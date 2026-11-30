@@ -71,7 +71,7 @@ function buildDoc(spec: DocSpec): Blob {
   doc.setFontSize(9.5)
   for (const row of spec.rows) {
     const cellLines = row.map((v, i) => doc.splitTextToSize(v, widths[i] - 4) as string[])
-    const rowH = Math.max(...cellLines.map((l) => l.length)) * 4.6 + 2.4
+    const rowH = Math.max(...cellLines.map((l) => l.length)) * 3.9 + 3.1 // 3.9 mm ≈ interlineado de 9.5 pt
     if (y + rowH > H - 70) {
       doc.addPage()
       y = MARGIN
@@ -137,6 +137,16 @@ function buildDoc(spec: DocSpec): Blob {
 const lineCode = (l: ProductLine) => l.code
 // El nombre se imprime siempre: si el producto no tiene uno propio, es el mismo código (columna «Producto» nunca vacía).
 const lineName = (l: ProductLine) => l.name || l.code
+const lineNotes = (l: ProductLine) => (l.product_notes ?? '').trim()
+
+// Columnas de productos de ambos documentos. La de las notas del producto (tipo de conexión) va sin título.
+const productColumns = (qtyLabel: string): DocSpec['columns'] => [
+  { label: 'Código', width: 36 },
+  { label: 'Producto', width: 0 },
+  { label: '', width: 66 },
+  { label: qtyLabel, width: 28, align: 'right' },
+]
+const productRow = (l: ProductLine) => [lineCode(l), lineName(l), lineNotes(l), String(l.quantity)]
 
 export function buildRequirementDoc(r: RequirementView): Blob {
   return buildDoc({
@@ -148,8 +158,8 @@ export function buildRequirementDoc(r: RequirementView): Blob {
       ['Abastece', r.supplying_name],
       ['Registrado por', r.created_by_name],
     ],
-    columns: [{ label: 'Código', width: 38 }, { label: 'Producto', width: 0 }, { label: 'Cant. pedida', width: 28, align: 'right' }],
-    rows: r.items.map((it) => [lineCode(it), lineName(it), String(it.quantity)]),
+    columns: productColumns('Cant. pedida'),
+    rows: r.items.map(productRow),
     notes: r.notes,
     signatures: ['Solicitado por', 'Autorizado por'],
     footer: 'Documento de control interno. Conservar firmado junto con la transferencia que lo atiende.',
@@ -168,8 +178,8 @@ export function buildTransferDoc(t: TransferView): Blob {
       ['Registrado por', t.created_by_name],
       ...(t.status === 'anulada' ? ([['Estado', `ANULADA${t.cancel_reason ? ` — ${t.cancel_reason}` : ''}`]] as [string, string][]) : []),
     ],
-    columns: [{ label: 'Código', width: 38 }, { label: 'Producto', width: 0 }, { label: 'Cant. enviada', width: 28, align: 'right' }],
-    rows: t.items.map((it) => [lineCode(it), lineName(it), String(it.quantity)]),
+    columns: productColumns('Cant. enviada'),
+    rows: t.items.map(productRow),
     notes: t.notes,
     signatures: ['Despacha (almacén de origen)', 'Recibe (almacén de destino)'],
     footer: 'Documento de control interno. Conservar firmado por quien despacha y por quien recibe.',
