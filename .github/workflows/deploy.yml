@@ -5,6 +5,11 @@ name: Deploy Frontend Central
 # ya respondan lo nuevo.
 on:
   workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'URL de la API para este build (ej. https://api1.tukifac.com/api). Vacío = la de .env.production'
+        required: false
+        default: ''
 
 jobs:
   deploy:
@@ -23,7 +28,18 @@ jobs:
         run: npm ci
 
       - name: Build project
-        run: npm run build
+        env:
+          API_URL_OVERRIDE: ${{ inputs.api_url }}
+        run: |
+          # Un VITE_API_URL vacío pisaría el de .env.production; solo se exporta si se indicó uno válido.
+          if [ -n "$API_URL_OVERRIDE" ]; then
+            case "$API_URL_OVERRIDE" in
+              https://*) export VITE_API_URL="$API_URL_OVERRIDE" ;;
+              *) echo "api_url debe empezar con https://"; exit 1 ;;
+            esac
+            echo "Build con VITE_API_URL=$VITE_API_URL"
+          fi
+          npm run build
 
       - name: Deploy via rsync
         uses: burnett01/rsync-deployments@7.0.2
