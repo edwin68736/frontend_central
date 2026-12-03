@@ -111,6 +111,7 @@ export const equiposWarehouses = {
   listRequirements: (status?: string) =>
     api.get<{ data: RequirementView[] }>(`${base}/requirements`, { params: { status } }).then((r) => r.data.data ?? []),
   createRequirement: (body: RequirementInput) => api.post<{ data: RequirementView }>(`${base}/requirements`, body).then((r) => r.data.data),
+  updateRequirement: (id: number, body: RequirementInput) => api.put<{ data: RequirementView }>(`${base}/requirements/${id}`, body).then((r) => r.data.data),
   cancelRequirement: (id: number, reason: string, pin?: string) =>
     api.post<{ data: RequirementView }>(`${base}/requirements/${id}/cancel`, { reason }, pinHeader(pin)).then((r) => r.data.data),
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Ban, FileText, Plus, Search, Trash2, Truck } from 'lucide-react'
+import { Ban, FileText, Pencil, Plus, Search, Trash2, Truck } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import Spinner from '@/components/ui/Spinner'
 import PaginationBar from '@/components/ui/PaginationBar'
@@ -105,6 +105,8 @@ export default function WarehousesTab() {
   const [attend, setAttend] = useState<RequirementView | null>(null)
   const [trfForm, setTrfForm] = useState(false)
   const [reqForm, setReqForm] = useState(false)
+  // Requerimiento que se edita (solo pendiente); null = alta.
+  const [editReq, setEditReq] = useState<RequirementView | null>(null)
 
   const subs: { key: Sub; label: string }[] = [
     { key: 'stock', label: 'Stock por almacén' }, { key: 'requerimientos', label: 'Requerimientos' },
@@ -123,7 +125,7 @@ export default function WarehousesTab() {
 
       {sub === 'stock' && <StockPanel warehouses={active} tick={tick} />}
       {sub === 'requerimientos' && (
-        <RequirementsPanel tick={tick} canTransfer={canTransfer} canCancel={canCancel} onNew={() => setReqForm(true)}
+        <RequirementsPanel tick={tick} canTransfer={canTransfer} canCancel={canCancel} onNew={() => { setEditReq(null); setReqForm(true) }} onEdit={(r) => { setEditReq(r); setReqForm(true) }}
           onAttend={(r) => { setAttend(r); setTrfForm(true) }} />
       )}
       {sub === 'transferencias' && (
@@ -132,8 +134,8 @@ export default function WarehousesTab() {
       )}
       {sub === 'almacenes' && <AdminPanel warehouses={warehouses} canAdmin={canAdmin} onChanged={refresh} />}
 
-      <RequirementForm open={reqForm} onClose={() => setReqForm(false)} warehouses={active} products={products}
-        onSaved={(r) => { setReqForm(false); refresh(); setSub('requerimientos'); announce(`Requerimiento ${docNumber('RQ', r.number)} registrado`, () => buildRequirementDoc(r)) }} />
+      <RequirementForm open={reqForm} editing={editReq} onClose={() => { setReqForm(false); setEditReq(null) }} warehouses={active} products={products}
+        onSaved={(r, edited) => { setReqForm(false); setEditReq(null); refresh(); setSub('requerimientos'); announce(`Requerimiento ${docNumber('RQ', r.number)} ${edited ? 'actualizado' : 'registrado'}`, () => buildRequirementDoc(r)) }} />
       <TransferForm open={trfForm} onClose={() => { setTrfForm(false); setAttend(null) }} warehouses={active} products={products} requirement={attend} confirm={confirm}
         onSaved={(t) => { setTrfForm(false); setAttend(null); refresh(); setSub('transferencias'); announce(`Transferencia ${docNumber('TR', t.number)} registrada`, () => buildTransferDoc(t)) }} />
     </div>
@@ -183,8 +185,8 @@ function StockPanel({ warehouses, tick }: { warehouses: Warehouse[]; tick: numbe
 
 /* ───────────────────────── Requerimientos ───────────────────────── */
 
-function RequirementsPanel({ tick, canTransfer, canCancel, onNew, onAttend }: {
-  tick: number; canTransfer: boolean; canCancel: boolean; onNew: () => void; onAttend: (r: RequirementView) => void
+function RequirementsPanel({ tick, canTransfer, canCancel, onNew, onEdit, onAttend }: {
+  tick: number; canTransfer: boolean; canCancel: boolean; onNew: () => void; onEdit: (r: RequirementView) => void; onAttend: (r: RequirementView) => void
 }) {
   const confirm = useConfirm()
   const [filter, setFilter] = useState('abiertos')
@@ -223,6 +225,7 @@ function RequirementsPanel({ tick, canTransfer, canCancel, onNew, onAttend }: {
                   <td className="px-3"><Pill cls={REQ_STYLE[r.status]}>{REQUIREMENT_STATUS_LABEL[r.status]}</Pill>{r.transfers.length > 0 && <span className="block text-xs text-slate-400">{r.transfers.map((n) => docNumber('TR', n)).join(', ')}</span>}</td>
                   <td className="px-3 text-right whitespace-nowrap">
                     <button type="button" className={BTN_SECONDARY} onClick={() => openDoc(buildRequirementDoc(r))}><FileText size={13} /> Documento</button>
+                    {canTransfer && r.status === 'pendiente' && <button type="button" className={BTN_SECONDARY + ' ml-1'} onClick={() => onEdit(r)}><Pencil size={13} /> Editar</button>}
                     {canTransfer && (r.status === 'pendiente' || r.status === 'parcial') && <button type="button" className={BTN_PRIMARY + ' ml-1'} onClick={() => onAttend(r)}><Truck size={13} /> Atender</button>}
                     {canCancel && r.status === 'pendiente' && <button type="button" className="ml-1 inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100" onClick={() => void cancel(r)}><Ban size={12} /> Anular</button>}
                   </td>
@@ -237,8 +240,8 @@ function RequirementsPanel({ tick, canTransfer, canCancel, onNew, onAttend }: {
   )
 }
 
-function RequirementForm({ open, onClose, warehouses, products, onSaved }: {
-  open: boolean; onClose: () => void; warehouses: Warehouse[]; products: ProductOption[]; onSaved: (r: RequirementView) => void
+function RequirementForm({ open, editing, onClose, warehouses, products, onSaved }: {
+  open: boolean; editing: RequirementView | null; onClose: () => void; warehouses: Warehouse[]; products: ProductOption[]; onSaved: (r: RequirementView, edited: boolean) => void
 }) {
   const depots = warehouses.filter((w) => !w.is_default)
   const [supplier, setSupplier] = useState<number | ''>('')
@@ -248,6 +251,11 @@ function RequirementForm({ open, onClose, warehouses, products, onSaved }: {
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (!open) return
+    if (editing) {
+      setSupplier(editing.supplying_warehouse_id); setDate(editing.requested_at.slice(0, 10)); setNotes(editing.notes ?? '')
+      setLines(editing.items.map((i) => ({ product_id: i.product_id, quantity: String(i.quantity) })))
+      return
+    }
     setSupplier(depots[0]?.id ?? ''); setDate(todayISO()); setNotes(''); setLines([{ product_id: '', quantity: '' }])
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -256,10 +264,13 @@ function RequirementForm({ open, onClose, warehouses, products, onSaved }: {
     const err = validLines(lines)
     if (err) return toast.error(err)
     setSaving(true)
-    try { onSaved(await equiposWarehouses.createRequirement({ supplying_warehouse_id: Number(supplier), date, notes: notes.trim(), items: toInputs(lines) })) } catch (e) { toast.error(apiError(e, 'No se pudo registrar el requerimiento')) } finally { setSaving(false) }
+    const body = { supplying_warehouse_id: Number(supplier), date, notes: notes.trim(), items: toInputs(lines) }
+    try {
+      onSaved(editing ? await equiposWarehouses.updateRequirement(editing.id, body) : await equiposWarehouses.createRequirement(body), !!editing)
+    } catch (e) { toast.error(apiError(e, editing ? 'No se pudo guardar el requerimiento' : 'No se pudo registrar el requerimiento')) } finally { setSaving(false) }
   }
   return (
-    <Modal open={open} onClose={onClose} title="Nuevo requerimiento" maxWidth="max-w-2xl">
+    <Modal open={open} onClose={onClose} title={editing ? `Editar requerimiento ${docNumber('RQ', editing.number)}` : 'Nuevo requerimiento'} maxWidth="max-w-2xl">
       <div className="space-y-4">
         <p className="text-sm text-slate-500">Pide al depósito los equipos que hacen falta en el Almacén 1. Se genera un documento firmable.</p>
         <div className="grid grid-cols-2 gap-3">
@@ -273,7 +284,7 @@ function RequirementForm({ open, onClose, warehouses, products, onSaved }: {
         </div>
         <div><label className={LABEL}>Productos *</label><ItemLines lines={lines} setLines={setLines} options={products} /></div>
         <div><label className={LABEL}>Observaciones</label><input value={notes} onChange={(e) => setNotes(e.target.value)} className={INPUT} /></div>
-        <div className="flex justify-end gap-2"><button type="button" className={BTN_SECONDARY} onClick={onClose}>Cancelar</button><button type="button" className={BTN_PRIMARY} disabled={saving} onClick={() => void save()}>{saving ? 'Guardando…' : 'Registrar y generar documento'}</button></div>
+        <div className="flex justify-end gap-2"><button type="button" className={BTN_SECONDARY} onClick={onClose}>Cancelar</button><button type="button" className={BTN_PRIMARY} disabled={saving} onClick={() => void save()}>{saving ? 'Guardando…' : editing ? 'Guardar cambios' : 'Registrar y generar documento'}</button></div>
       </div>
     </Modal>
   )
