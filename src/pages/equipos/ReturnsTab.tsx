@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Ban, Pencil, RefreshCw, RotateCcw, UserPlus } from 'lucide-react'
+import { Ban, Pencil, RefreshCw, RotateCcw, Search, UserPlus } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import Spinner from '@/components/ui/Spinner'
 import PaginationBar from '@/components/ui/PaginationBar'
@@ -10,7 +10,7 @@ import { CONDITION_LABEL, equiposControl, RETURN_STATUS_LABEL, type EquipReturnV
 import { apiError, BTN_PRIMARY, BTN_SECONDARY, formatDateTime, INPUT, LABEL } from './common'
 import OrderDetail from './OrderDetail'
 import { useConfirm } from './ConfirmProvider'
-import { usePaging } from './hooks'
+import { useDebounced, usePaging } from './hooks'
 import PickupFields, { EMPTY_PICKUP, pickupError, type PickupForm } from './PickupFields'
 import { fmtDate, money, SELECT, toDateInput, todayISO } from './ordersCommon'
 
@@ -51,6 +51,8 @@ export default function ReturnsTab() {
   const [rows, setRows] = useState<EquipReturnView[]>([])
   const [loading, setLoading] = useState(true)
   const [onlyDestino, setOnlyDestino] = useState(false)
+  const [q, setQ] = useState('')
+  const dq = useDebounced(q, 300)
   // Guía del retorno
   const [guideFor, setGuideFor] = useState<EquipReturnView | null>(null)
   const [guideText, setGuideText] = useState('')
@@ -102,13 +104,13 @@ export default function ReturnsTab() {
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      setRows(await equiposControl.listReturns(filter || undefined))
+      setRows(await equiposControl.listReturns(filter || undefined, dq.trim() || undefined))
     } catch (e) {
       toast.error(apiError(e, 'No se pudieron cargar los retornos'))
     } finally {
       setLoading(false)
     }
-  }, [filter])
+  }, [filter, dq])
 
   useEffect(() => { void load() }, [load])
 
@@ -188,6 +190,7 @@ export default function ReturnsTab() {
         ))}
         <button type="button" aria-pressed={onlyDestino} onClick={() => setOnlyDestino((v) => !v)}
           className={`px-3 py-1.5 rounded-lg text-sm border ${onlyDestino ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>En destino (por recoger)</button>
+        <div className="relative w-64"><Search size={14} className="absolute left-2.5 top-2.5 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar retorno" placeholder="Buscar cliente, pedido, guía…" className={INPUT + ' pl-8 !py-1.5'} /></div>
         {can && <button type="button" disabled={syncingAll} onClick={() => void syncAll()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm border bg-white text-slate-600 border-slate-300 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={13} className={syncingAll ? 'animate-spin' : ''} /> Actualizar desde Shalom</button>}
         <p className="text-xs text-slate-400 ml-2">Los retornos se registran desde el detalle del pedido, cuando el paquete está en tránsito o en agencia.</p>
       </div>

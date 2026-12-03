@@ -150,6 +150,8 @@ export interface EquipStockRow {
   product_id: number
   code: string
   name: string
+  /** Notas del catálogo (p. ej. tipo de conexión). */
+  product_notes?: string
   kind: EquipKind
   opening: number
   ingresos: number
@@ -301,6 +303,8 @@ export interface CatalogImportResult {
 const base = '/superadmin/equipos'
 
 export interface DamagedEntry {
+  /** retorno = recibido dañado en un retorno; manual = marcado a mano desde Stock. */
+  source: 'retorno' | 'manual'
   return_id: number
   return_number: number
   order_id: number | null
@@ -352,6 +356,9 @@ export const equiposService = {
   /** Retornos recibidos «dañados» que suman a la columna Dañados del producto. */
   damagedHistory: (productId: number) =>
     api.get<{ data: DamagedEntry[] }>(`${base}/stock/${productId}/damaged`).then((r) => r.data.data ?? []),
+  /** «Marcar dañado» en bloque: descuenta de la oficina y suma a Dañados. Pide el PIN. */
+  markDamaged: (body: { items: { product_id: number; quantity: number }[]; note: string; occurred_at?: string; order_number?: number }, pin?: string) =>
+    api.post(`${base}/stock/damaged`, body, pin ? { headers: { 'X-Security-Pin': pin } } : undefined).then((r) => r.data.data),
   addMovement: (body: EquipMovementInput, pin?: string) =>
     api.post(`${base}/stock/movements`, body, pin ? { headers: { 'X-Security-Pin': pin } } : undefined).then((r) => r.data.data),
 

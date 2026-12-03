@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Download, History, PackagePlus, SlidersHorizontal, PackageMinus, Search } from 'lucide-react'
+import { Download, History, PackagePlus, SlidersHorizontal, PackageMinus, PackageX, Plus, Search, Trash2 } from 'lucide-react'
 import { writeXlsx } from 'hucre'
 import { downloadXlsxBytes } from '@/utils/downloadXlsx'
 import Modal from '@/components/ui/Modal'
@@ -31,6 +31,7 @@ const MOVEMENT_LABEL: Record<string, string> = {
   reingreso_retorno: 'Reingreso por retorno',
   ajuste: 'Ajuste',
   baja: 'Baja',
+  danado: 'Marcado como dañado',
   transferencia_salida: 'Transferencia (sale)',
   transferencia_ingreso: 'Transferencia (llega)',
 }
@@ -45,19 +46,16 @@ export default function StockTab() {
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<'' | EquipKind>('')
-  const [onlyLow, setOnlyLow] = useState(false)
+  const [sem, setSem] = useState<'' | 'bajo' | 'moderado' | 'suficiente'>('')
 
   const [kardex, setKardex] = useState<EquipStockRow | null>(null)
   const [moves, setMoves] = useState<EquipMovement[]>([])
   const [movesLoading, setMovesLoading] = useState(false)
-  // Historial de dañados de un producto
-  const [dmgFor, setDmgFor] = useState<EquipStockRow | null>(null)
+  // Kardex: pestaña de movimientos o de dañados (retornos dañados + marcados a mano)
+  const [kTab, setKTab] = useState<'mov' | 'dmg'>('mov')
   const [dmgRows, setDmgRows] = useState<DamagedEntry[]>([])
-  const [dmgLoading, setDmgLoading] = useState(false)
-  const openDamaged = async (r: EquipStockRow) => {
-    setDmgFor(r); setDmgRows([]); setDmgLoading(true)
-    try { setDmgRows(await equiposService.damagedHistory(r.product_id)) } catch (e) { toast.error(apiError(e, 'No se pudo cargar el historial de dañados')) } finally { setDmgLoading(false) }
-  }
+  // «Marcar dañado» en bloque
+  const [dmgForm, setDmgForm] = useState<{ open: boolean; lines: { product_id: number | ''; qty: string }[]; date: string; order: string; note: string }>({ open: false, lines: [{ product_id: '', qty: '' }], date: '', order: '', note: '' })
 
   const [form, setForm] = useState<{ open: boolean; productId: number | ''; type: MovementKind; qty: string; date: string; note: string; cost: string }>({
     open: false, productId: '', type: 'ingreso', qty: '', date: '', note: '', cost: '',
@@ -92,11 +90,11 @@ export default function StockTab() {
     const term = dq.trim().toLowerCase()
     return rows.filter(
       (r) =>
-        (!term || r.code.toLowerCase().includes(term) || r.name.toLowerCase().includes(term)) &&
+        (!term || r.code.toLowerCase().includes(term) || r.name.toLowerCase().includes(term) || (r.product_notes ?? '').toLowerCase().includes(term)) &&
         (!kind || r.kind === kind) &&
-        (!onlyLow || r.semaphore === 'bajo'),
+        (!sem || r.semaphore === sem),
     )
-  }, [rows, dq, kind, onlyLow])
+  }, [rows, dq, kind, sem])
   const stockP = usePaging(filtered, 25)
   const movesP = usePaging(moves, 25)
 
@@ -119,17 +117,17 @@ export default function StockTab() {
       ),
     [filtered],
   )
-  const lowCount = rows.filter((r) => r.semaphore === 'bajo').length
+  const semCount = (k: string) => rows.filter((r) => r.semaphore === k).length
 
   const exportXlsx = async () => {
     if (rows.length === 0) return toast.error('No hay stock para exportar')
     const header = [
-      'Código', 'Producto', 'Tipo', 'Stock inicial', 'Ingresos', 'Salidas directas indep.', 'Salidas directas promo TK',
-      'Salidas combos indep.', 'Salidas combos promo TK', 'Total salidas', 'Reingresos', 'Ajustes', 'Stock actual', 'Dañados',
+      'Código', 'Producto', 'Notas', 'Tipo', 'Stock inicial', 'Ingresos', 'Salidas directas indep.', 'Salidas directas promo TK',
+      'Salidas combos indep.', 'Salidas combos promo TK', 'Total salidas', 'Reingresos', 'Ajustes', 'Stock oficina', 'Dañados',
       'Umbral amarillo', 'Umbral verde', 'Semáforo',
     ]
     const body = rows.map((r) => [
-      r.code, r.name, EQUIP_KIND_LABEL[r.kind], r.opening, r.ingresos, r.direct_independiente, r.direct_promo_tk,
+      r.code, r.name, r.product_notes ?? '', EQUIP_KIND_LABEL[r.kind], r.opening, r.ingresos, r.direct_independiente, r.direct_promo_tk,
       r.combo_independiente, r.combo_promo_tk, r.total_out, r.reingresos, r.adjustments, r.current, r.damaged ?? 0,
       r.yellow_threshold, r.green_threshold, r.semaphore,
     ])
@@ -141,16 +139,51 @@ export default function StockTab() {
     }
   }
 
-  const openKardex = async (r: EquipStockRow) => {
+  const openKardex = async (r: EquipStockRow, tab: 'mov' | 'dmg' = 'mov') => {
     setKardex(r)
+    setKTab(tab)
     setMoves([])
+    setDmgRows([])
     setMovesLoading(true)
     try {
-      setMoves(await equiposService.movements(r.product_id))
+      const [m, d] = await Promise.all([equiposService.movements(r.product_id), equiposService.damagedHistory(r.product_id)])
+      setMoves(m)
+      setDmgRows(d)
     } catch (e) {
       toast.error(apiError(e, 'No se pudo cargar el kardex'))
     } finally {
       setMovesLoading(false)
+    }
+  }
+
+  const submitDamaged = async () => {
+    const items = dmgForm.lines.filter((l) => l.product_id !== '' || l.qty !== '').map((l) => ({ product_id: Number(l.product_id), quantity: Number(l.qty) }))
+    if (items.length === 0) return toast.error('Agrega al menos un producto')
+    for (const it of items) {
+      if (!it.product_id) return toast.error('Elige el producto de cada línea')
+      if (!Number.isInteger(it.quantity) || it.quantity <= 0) return toast.error('Las cantidades deben ser enteros mayores a cero')
+    }
+    if (new Set(items.map((i) => i.product_id)).size !== items.length) return toast.error('Un producto aparece en más de una línea')
+    if (!dmgForm.note.trim()) return toast.error('La nota es obligatoria (ej. «Dañados por humedad»)')
+    const order = dmgForm.order.trim() === '' ? undefined : Number(dmgForm.order)
+    if (order !== undefined && (!Number.isInteger(order) || order <= 0)) return toast.error('El N° de pedido no es válido')
+    const units = items.reduce((a, i) => a + i.quantity, 0)
+    const ok = await confirm({
+      title: 'Marcar como dañados',
+      message: `Se descontarán ${units} unidad(es) (${items.length} producto${items.length > 1 ? 's' : ''}) del stock de la oficina y se sumarán a «Dañados». Requiere tu PIN.`,
+      pin: true, danger: true, confirmLabel: 'Marcar dañados',
+    })
+    if (!ok) return
+    setSaving(true)
+    try {
+      await equiposService.markDamaged({ items, note: dmgForm.note.trim(), order_number: order, occurred_at: dmgForm.date ? new Date(`${dmgForm.date}T12:00:00`).toISOString() : undefined }, ok.pin || undefined)
+      toast.success('Equipos marcados como dañados')
+      setDmgForm((f) => ({ ...f, open: false }))
+      void load()
+    } catch (e) {
+      toast.error(apiError(e, 'No se pudo marcar como dañados'))
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -217,10 +250,15 @@ export default function StockTab() {
             ))}
           </select>
         </div>
-        <label className="flex items-center gap-2 text-sm text-slate-700 pb-2 cursor-pointer">
-          <input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} className="rounded" />
-          Solo stock bajo{lowCount > 0 && <span className="text-red-600 font-medium">({lowCount})</span>}
-        </label>
+        <div>
+          <label className={LABEL}>Semáforo</label>
+          <select value={sem} onChange={(e) => setSem(e.target.value as typeof sem)} className={INPUT + ' w-48'}>
+            <option value="">Todos</option>
+            <option value="bajo">Bajo ({semCount('bajo')})</option>
+            <option value="moderado">Moderado ({semCount('moderado')})</option>
+            <option value="suficiente">Suficiente ({semCount('suficiente')})</option>
+          </select>
+        </div>
         <button type="button" className={BTN_SECONDARY + (canAdjust ? '' : ' ml-auto')} onClick={() => void exportXlsx()} disabled={loading || rows.length === 0} title="Descarga todo el stock del mes seleccionado, sin filtros">
           <Download size={14} /> Excel
         </button>
@@ -229,6 +267,7 @@ export default function StockTab() {
             <button type="button" className={BTN_PRIMARY} onClick={() => openForm('ingreso')}><PackagePlus size={16} /> Ingreso</button>
             <button type="button" className={BTN_SECONDARY} onClick={() => openForm('ajuste')}><SlidersHorizontal size={14} /> Ajuste</button>
             <button type="button" className={BTN_SECONDARY} onClick={() => openForm('baja')}><PackageMinus size={14} /> Baja</button>
+            <button type="button" className={BTN_SECONDARY} onClick={() => setDmgForm({ open: true, lines: [{ product_id: '', qty: '' }], date: '', order: '', note: '' })} title="Pasar equipos del stock de la oficina a «Dañados»"><PackageX size={14} /> Marcar dañado</button>
           </div>
         )}
       </div>
@@ -249,8 +288,8 @@ export default function StockTab() {
                   <th rowSpan={2} className="px-3 py-2 text-right border-l border-slate-200">Total sal.</th>
                   <th rowSpan={2} className="px-3 py-2 text-right">Reingr.</th>
                   <th rowSpan={2} className="px-3 py-2 text-right" title="Ajustes y bajas del mes (con signo)">Ajustes</th>
-                  <th rowSpan={2} className="px-3 py-2 text-right border-l border-slate-200">Stock actual</th>
-                  <th rowSpan={2} className="px-3 py-2 text-right" title="Equipos recibidos dañados en retornos: no vuelven al stock">Dañados</th>
+                  <th rowSpan={2} className="px-3 py-2 text-right border-l border-slate-200">Stock oficina</th>
+                  <th rowSpan={2} className="px-3 py-2 text-right" title="Equipos dañados (retornos recibidos dañados y marcados a mano): no vuelven al stock">Dañados</th>
                   <th rowSpan={2} className="px-3 py-2 text-center">Semáforo</th>
                   <th rowSpan={2} className="px-3 py-2" />
                 </tr>
@@ -266,7 +305,7 @@ export default function StockTab() {
                   <tr key={r.product_id} className="hover:bg-slate-50/70">
                     <td className="px-3 py-2">
                       <p className="font-medium text-slate-800">{r.code}</p>
-                      <p className="text-xs text-slate-400">{EQUIP_KIND_LABEL[r.kind]} · umbrales {r.yellow_threshold}/{r.green_threshold}</p>
+                      <p className="text-xs text-slate-500" title={`${EQUIP_KIND_LABEL[r.kind]} · umbrales ${r.yellow_threshold}/${r.green_threshold}`}>{[r.name !== r.code ? r.name : '', r.product_notes ?? ''].filter(Boolean).join(' ') || <span className="text-slate-300">{EQUIP_KIND_LABEL[r.kind]}</span>}</p>
                     </td>
                     <td className="px-3 py-2 text-right">{num(r.opening)}</td>
                     <td className="px-3 py-2 text-right text-emerald-700">{num(r.ingresos)}</td>
@@ -278,7 +317,7 @@ export default function StockTab() {
                     <td className="px-3 py-2 text-right">{num(r.reingresos)}</td>
                     <td className="px-3 py-2 text-right">{num(r.adjustments)}</td>
                     <td className={`px-3 py-2 text-right font-semibold border-l border-slate-100 ${r.current < 0 ? 'text-red-600' : 'text-slate-800'}`}>{r.current}</td>
-                    <td className={`px-3 py-2 text-right ${(r.damaged ?? 0) > 0 ? 'font-medium text-red-600' : 'text-slate-400'}`}><span>{num(r.damaged ?? 0)}</span>{(r.damaged ?? 0) > 0 && <button type="button" onClick={() => void openDamaged(r)} title="Ver historial de dañados" aria-label={`Ver historial de dañados de ${r.code}`} className="ml-1.5 inline-flex align-middle p-1 rounded text-slate-400 hover:text-red-600 hover:bg-slate-100"><History size={13} /></button>}</td>
+                    <td className={`px-3 py-2 text-right ${(r.damaged ?? 0) > 0 ? 'font-medium text-red-600' : 'text-slate-400'}`}><span>{num(r.damaged ?? 0)}</span>{(r.damaged ?? 0) > 0 && <button type="button" onClick={() => void openKardex(r, 'dmg')} title="Ver historial de dañados (Kardex)" aria-label={`Ver historial de dañados de ${r.code}`} className="ml-1.5 inline-flex align-middle p-1 rounded text-slate-400 hover:text-red-600 hover:bg-slate-100"><History size={13} /></button>}</td>
                     <td className="px-3 py-2 text-center"><SemaphoreBadge value={r.semaphore} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <button type="button" className={BTN_SECONDARY} onClick={() => void openKardex(r)} title="Ver kardex del producto">
@@ -315,37 +354,15 @@ export default function StockTab() {
         {filtered.length > 0 && <PaginationBar {...stockP.barProps} itemLabel="productos" />}
       </section>
       <p className="text-xs text-slate-400">
-        El stock sale del kardex de cada producto (no de fórmulas): inicial + ingresos + reingresos + ajustes − salidas = stock actual (al cierre del mes elegido). Las salidas
+        El stock sale del kardex de cada producto (no de fórmulas): inicial + ingresos + reingresos + ajustes − salidas = stock oficina (al cierre del mes elegido). Las salidas
         vienen de los pedidos y de los componentes de los combos, separadas por tipo de salida.
       </p>
-
-      <Modal open={!!dmgFor} onClose={() => setDmgFor(null)} title={dmgFor ? `Dañados — ${dmgFor.code}` : ''} maxWidth="max-w-3xl">
-        {dmgFor && (
-          <div className="space-y-3">
-            <p className="text-sm text-slate-600">Retornos recibidos en estado «dañado» que suman a este producto. No vuelven al stock.</p>
-            {dmgLoading ? <div className="flex justify-center py-8"><Spinner /></div> : (
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                <table className="w-full text-sm">
-                  <thead><tr className="text-left text-xs text-slate-500 bg-slate-50 border-b border-slate-200"><th className="px-3 py-2">Recibido</th><th className="px-3">Retorno</th><th className="px-3">Pedido</th><th className="px-3">Cliente</th><th className="px-3 text-right">Cant.</th><th className="px-3">Observaciones</th></tr></thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {dmgRows.map((e) => (
-                      <tr key={e.return_id}><td className="px-3 py-2 whitespace-nowrap">{fmtDate(e.received_at)}</td><td className="px-3">N° {e.return_number}</td><td className="px-3">{e.order_id ? `N° ${e.order_number}` : '—'}</td><td className="px-3">{e.customer_name}</td><td className="px-3 text-right font-medium text-red-600">{e.quantity}</td><td className="px-3 text-slate-500">{e.notes}</td></tr>
-                    ))}
-                    {dmgRows.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-400">Sin retornos dañados registrados.</td></tr>}
-                  </tbody>
-                  {dmgRows.length > 0 && <tfoot><tr className="bg-slate-50 font-semibold text-slate-700"><td className="px-3 py-2" colSpan={4}>Total</td><td className="px-3 text-right text-red-600">{dmgRows.reduce((a, e) => a + e.quantity, 0)}</td><td /></tr></tfoot>}
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-      </Modal>
 
       <Modal open={!!kardex} onClose={() => setKardex(null)} title={kardex ? `Kardex — ${kardex.code}` : ''} maxWidth="max-w-3xl">
         {kardex && (
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm">
-              <span className="text-slate-600">Stock del mes: <strong className="text-slate-800">{kardex.current}</strong> <SemaphoreBadge value={kardex.semaphore} /></span>
+              <span className="text-slate-600">Stock oficina del mes: <strong className="text-slate-800">{kardex.current}</strong> <SemaphoreBadge value={kardex.semaphore} /></span>
               {canAdjust && (
                 <div className="flex gap-2">
                   <button type="button" className={BTN_SECONDARY} onClick={() => openForm('ingreso', kardex.product_id)}><PackagePlus size={13} /> Ingreso</button>
@@ -353,8 +370,32 @@ export default function StockTab() {
                 </div>
               )}
             </div>
+            <div className="flex gap-2 border-b border-slate-200 text-sm">
+              <button type="button" onClick={() => setKTab('mov')} aria-pressed={kTab === 'mov'} className={`px-3 py-1.5 -mb-px border-b-2 ${kTab === 'mov' ? 'border-indigo-600 text-indigo-700 font-medium' : 'border-transparent text-slate-500'}`}>Movimientos</button>
+              <button type="button" onClick={() => setKTab('dmg')} aria-pressed={kTab === 'dmg'} className={`px-3 py-1.5 -mb-px border-b-2 ${kTab === 'dmg' ? 'border-red-600 text-red-700 font-medium' : 'border-transparent text-slate-500'}`}>Dañados{dmgRows.length > 0 ? ` (${dmgRows.reduce((a, e) => a + e.quantity, 0)})` : ''}</button>
+            </div>
             {movesLoading ? (
               <div className="flex justify-center py-10"><Spinner /></div>
+            ) : kTab === 'dmg' ? (
+              <div className="max-h-[55vh] overflow-y-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-500 sticky top-0"><tr><th className="px-3 py-2 text-left">Fecha</th><th className="px-3 text-left">Origen</th><th className="px-3 text-left">Pedido</th><th className="px-3 text-left">Cliente</th><th className="px-3 text-right">Cant.</th><th className="px-3 text-left">Detalle</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {dmgRows.map((e, i) => (
+                      <tr key={`${e.source}-${e.return_id}-${i}`}>
+                        <td className="px-3 py-1.5 whitespace-nowrap text-slate-600">{fmtDate(e.received_at)}</td>
+                        <td className="px-3">{e.source === 'retorno' ? `Retorno N° ${e.return_number}` : 'Marcado como dañado'}</td>
+                        <td className="px-3">{e.order_id ? `N° ${e.order_number}` : '—'}</td>
+                        <td className="px-3">{e.customer_name || '—'}</td>
+                        <td className="px-3 text-right font-medium text-red-600">{e.quantity}</td>
+                        <td className="px-3 text-xs text-slate-500">{e.notes}</td>
+                      </tr>
+                    ))}
+                    {dmgRows.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-400">Sin equipos dañados registrados.</td></tr>}
+                  </tbody>
+                  {dmgRows.length > 0 && <tfoot><tr className="bg-slate-50 font-semibold text-slate-700"><td className="px-3 py-2" colSpan={4}>Total dañados</td><td className="px-3 text-right text-red-600">{dmgRows.reduce((a, e) => a + e.quantity, 0)}</td><td /></tr></tfoot>}
+                </table>
+              </div>
             ) : (
               <div className="max-h-[55vh] overflow-y-auto border border-slate-200 rounded-lg">
                 <table className="w-full text-sm">
@@ -387,9 +428,42 @@ export default function StockTab() {
                 </table>
               </div>
             )}
-            {!movesLoading && moves.length > 0 && <PaginationBar {...movesP.barProps} itemLabel="movimientos" />}
+            {!movesLoading && kTab === 'mov' && moves.length > 0 && <PaginationBar {...movesP.barProps} itemLabel="movimientos" />}
           </div>
         )}
+      </Modal>
+
+      <Modal open={dmgForm.open} onClose={() => setDmgForm((f) => ({ ...f, open: false }))} title="Marcar equipos como dañados" maxWidth="max-w-2xl">
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600">Para equipos que están en el stock de la oficina pero dañados. Se descuentan del stock oficina y se suman a «Dañados» (no vuelven al stock). Puedes cargar varios productos a la vez.</p>
+          <div className="space-y-2">
+            {dmgForm.lines.map((l, i) => {
+              const row = rows.find((r) => r.product_id === l.product_id)
+              return (
+                <div key={i} className="grid grid-cols-12 gap-2 items-start">
+                  <div className="col-span-8">
+                    <SearchSelect ariaLabel="Producto" value={l.product_id === '' ? null : l.product_id} placeholder="Elegir producto…" searchPlaceholder="Buscar producto…"
+                      options={rows.map((r) => ({ value: r.product_id, label: r.code, hint: r.name !== r.code ? r.name : undefined }))}
+                      onChange={(v) => setDmgForm((f) => ({ ...f, lines: f.lines.map((x, k) => (k === i ? { ...x, product_id: v ? Number(v) : '' } : x)) }))} />
+                  </div>
+                  <div className="col-span-3">
+                    <input type="number" min={1} step={1} aria-label="Cantidad dañada" value={l.qty} placeholder="Cant." className={INPUT + ' text-right'}
+                      onChange={(e) => setDmgForm((f) => ({ ...f, lines: f.lines.map((x, k) => (k === i ? { ...x, qty: e.target.value } : x)) }))} />
+                    {row && <p className="text-[11px] text-slate-400 text-right">en oficina {row.current}</p>}
+                  </div>
+                  <button type="button" aria-label="Quitar línea" disabled={dmgForm.lines.length === 1} onClick={() => setDmgForm((f) => ({ ...f, lines: f.lines.filter((_, k) => k !== i) }))} className="col-span-1 pt-2.5 text-slate-400 hover:text-red-600 disabled:opacity-30"><Trash2 size={15} /></button>
+                </div>
+              )
+            })}
+            <button type="button" className={BTN_SECONDARY} onClick={() => setDmgForm((f) => ({ ...f, lines: [...f.lines, { product_id: '', qty: '' }] }))}><Plus size={13} /> Agregar producto</button>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className={LABEL}>Fecha (opcional)</label><input type="date" value={dmgForm.date} onChange={(e) => setDmgForm((f) => ({ ...f, date: e.target.value }))} className={INPUT} /></div>
+            <div><label className={LABEL}>N° de pedido (opcional)</label><input type="number" min={1} value={dmgForm.order} onChange={(e) => setDmgForm((f) => ({ ...f, order: e.target.value }))} placeholder="Si viene de un pedido" className={INPUT} /></div>
+          </div>
+          <div><label className={LABEL}>Nota * <span className="text-slate-400 font-normal">(queda en el kardex y en auditoría)</span></label><input value={dmgForm.note} onChange={(e) => setDmgForm((f) => ({ ...f, note: e.target.value }))} placeholder="Ej. Dañados antes del registro de retornos" className={INPUT} /></div>
+          <div className="flex justify-end gap-2"><button type="button" className={BTN_SECONDARY} onClick={() => setDmgForm((f) => ({ ...f, open: false }))}>Cancelar</button><button type="button" className={BTN_PRIMARY} disabled={saving} onClick={() => void submitDamaged()}>{saving ? 'Guardando…' : 'Marcar dañados'}</button></div>
+        </div>
       </Modal>
 
       <Modal open={form.open} onClose={() => setForm((f) => ({ ...f, open: false }))} title={typeTitle}>

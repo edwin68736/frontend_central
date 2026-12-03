@@ -6,7 +6,7 @@ import Spinner from '@/components/ui/Spinner'
 import PaginationBar from '@/components/ui/PaginationBar'
 import SearchSelect from '@/components/ui/SearchSelect'
 import { useAuth } from '@/contexts/AuthContext'
-import { equiposService } from '@/services/equipos.service'
+import { equiposService, EQUIP_KIND_LABEL, type EquipKind } from '@/services/equipos.service'
 import { negativeStockItems } from '@/services/equiposOrders.service'
 import {
   docNumber, equiposWarehouses, REQUIREMENT_STATUS_LABEL, type RequirementView, type TransferItemInput, type TransferView, type Warehouse, type WarehouseStockRow,
@@ -144,26 +144,52 @@ export default function WarehousesTab() {
 
 /* ───────────────────────── Stock por almacén ───────────────────────── */
 
+type StockSort = { key: 'code' | 'total' | number; dir: 'asc' | 'desc' }
+
 function StockPanel({ warehouses, tick }: { warehouses: Warehouse[]; tick: number }) {
   const [rows, setRows] = useState<WarehouseStockRow[] | null>(null)
   const [q, setQ] = useState('')
+  const [kind, setKind] = useState('')
+  const [sort, setSort] = useState<StockSort>({ key: 'code', dir: 'asc' })
   useEffect(() => {
     equiposWarehouses.stock().then(setRows).catch((e) => { toast.error(apiError(e, 'No se pudo cargar el stock')); setRows([]) })
   }, [tick])
-  const shown = (rows ?? []).filter((r) => !q.trim() || `${r.code} ${r.name}`.toLowerCase().includes(q.trim().toLowerCase()))
+  const shown = useMemo(() => {
+    const term = q.trim().toLowerCase()
+    const val = (r: WarehouseStockRow) => (sort.key === 'total' ? r.total : typeof sort.key === 'number' ? (r.by_warehouse[String(sort.key)] ?? 0) : 0)
+    const list = (rows ?? []).filter((r) => (!term || `${r.code} ${r.name}`.toLowerCase().includes(term)) && (!kind || r.kind === kind))
+    return list.sort((a, b) => {
+      const d = sort.key === 'code' ? a.code.localeCompare(b.code, 'es', { numeric: true }) : val(a) - val(b) || a.code.localeCompare(b.code, 'es', { numeric: true })
+      return sort.dir === 'asc' ? d : -d
+    })
+  }, [rows, q, kind, sort])
+  const toggle = (key: StockSort['key']) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
+  const Th = ({ k, children, right }: { k: StockSort['key']; children: React.ReactNode; right?: boolean }) => (
+    <th className={`px-3 ${right ? 'text-right' : ''}`} aria-sort={sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" onClick={() => toggle(k)} title="Ordenar (menor a mayor / mayor a menor)" className="inline-flex items-center gap-1 hover:text-indigo-600">
+        {children}<span className="text-[10px]">{sort.key === k ? (sort.dir === 'asc' ? '▲' : '▼') : ''}</span>
+      </button>
+    </th>
+  )
   return (
     <div className="space-y-3">
-      <div className="relative max-w-sm">
-        <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar código o nombre…" className={INPUT + ' pl-9'} />
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative w-full max-w-sm">
+          <Search size={15} className="absolute left-3 top-2.5 text-slate-400" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar código o nombre…" className={INPUT + ' pl-9'} />
+        </div>
+        <select aria-label="Tipo de producto" value={kind} onChange={(e) => setKind(e.target.value)} className={INPUT + ' w-48'}>
+          <option value="">Todos los tipos</option>
+          {(Object.keys(EQUIP_KIND_LABEL) as EquipKind[]).map((k) => <option key={k} value={k}>{EQUIP_KIND_LABEL[k]}</option>)}
+        </select>
       </div>
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
         {rows === null ? <div className="flex justify-center py-12"><Spinner /></div> : (
           <table className="w-full text-sm">
             <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200 bg-slate-50">
-              <th className="px-3 py-2">Código</th><th className="px-3">Producto</th>
-              {warehouses.map((w) => <th key={w.id} className="px-3 text-right">{w.name}</th>)}
-              <th className="px-3 text-right">Total</th>
+              <Th k="code">Código</Th><th className="px-3">Producto</th>
+              {warehouses.map((w) => <Th key={w.id} k={w.id} right>{w.name}</Th>)}
+              <Th k="total" right>Total</Th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100">
               {shown.map((r) => (

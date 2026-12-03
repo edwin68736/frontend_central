@@ -150,7 +150,7 @@ export interface ClosedPeriod { period: string; closed_at: string; products: num
 const pinHeader = (pin?: string) => (pin ? { headers: { 'X-Security-Pin': pin } } : undefined)
 
 export const equiposControl = {
-  listReturns: (status?: string) => api.get<{ data: EquipReturnView[] }>(`${base}/returns`, { params: { status } }).then((r) => r.data.data ?? []),
+  listReturns: (status?: string, q?: string) => api.get<{ data: EquipReturnView[] }>(`${base}/returns`, { params: { status, q } }).then((r) => r.data.data ?? []),
   /** Por producto del pedido: enviado, ya devuelto y disponible para devolver (retorno parcial). */
   returnableItems: (orderId: number) => api.get<{ data: ReturnableItem[] }>(`${base}/orders/${orderId}/returnable`).then((r) => r.data.data ?? []),
   createReturn: (b: ReturnInput, pin?: string) => api.post<{ data: EquipReturnView }>(`${base}/returns`, b, pin ? { headers: { 'X-Security-Pin': pin } } : undefined).then((r) => r.data.data),

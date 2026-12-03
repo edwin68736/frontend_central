@@ -139,11 +139,11 @@ const lineCode = (l: ProductLine) => l.code
 const lineName = (l: ProductLine) => l.name || l.code
 const lineNotes = (l: ProductLine) => (l.product_notes ?? '').trim()
 
-// Columnas de productos de ambos documentos. La de las notas del producto (tipo de conexión) va sin título.
+// Columnas de productos de ambos documentos. La de las notas del producto (tipo de conexión) se titula «Notas».
 const productColumns = (qtyLabel: string): DocSpec['columns'] => [
   { label: 'Código', width: 36 },
   { label: 'Producto', width: 0 },
-  { label: '', width: 66 },
+  { label: 'Notas', width: 66 },
   { label: qtyLabel, width: 28, align: 'right' },
 ]
 const productRow = (l: ProductLine) => [lineCode(l), lineName(l), lineNotes(l), String(l.quantity)]
