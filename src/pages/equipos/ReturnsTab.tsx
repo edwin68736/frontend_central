@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Ban, Pencil, RefreshCw, RotateCcw } from 'lucide-react'
+import { Ban, Pencil, RefreshCw, RotateCcw, UserPlus } from 'lucide-react'
 import Modal from '@/components/ui/Modal'
 import Spinner from '@/components/ui/Spinner'
 import PaginationBar from '@/components/ui/PaginationBar'
@@ -11,6 +11,7 @@ import { apiError, BTN_PRIMARY, BTN_SECONDARY, formatDateTime, INPUT, LABEL } fr
 import OrderDetail from './OrderDetail'
 import { useConfirm } from './ConfirmProvider'
 import { usePaging } from './hooks'
+import PickupFields, { EMPTY_PICKUP, pickupError, type PickupForm } from './PickupFields'
 import { fmtDate, money, SELECT, toDateInput, todayISO } from './ordersCommon'
 
 const FILTERS = [
@@ -55,6 +56,27 @@ export default function ReturnsTab() {
   const [guideText, setGuideText] = useState('')
   const [guideCode, setGuideCode] = useState('')
   const [guideBusy, setGuideBusy] = useState(false)
+  // Persona que recoge
+  const [pickFor, setPickFor] = useState<EquipReturnView | null>(null)
+  const [pickForm, setPickForm] = useState<PickupForm>(EMPTY_PICKUP)
+  const [pickBusy, setPickBusy] = useState(false)
+  const openPickup = (r: EquipReturnView) => { setPickFor(r); setPickForm({ name: r.pickup_name ?? '', doc_type: r.pickup_doc_type || 'DNI', doc: r.pickup_doc ?? '', phone: r.pickup_phone ?? '' }) }
+  const savePickup = async () => {
+    if (!pickFor) return
+    const pe = pickupError(pickForm)
+    if (pe) { toast.error(pe); return }
+    setPickBusy(true)
+    try {
+      await equiposControl.setReturnPickup(pickFor.id, { ...pickForm, name: pickForm.name.trim(), doc: pickForm.doc.trim(), phone: pickForm.phone.trim() })
+      toast.success('Persona que recoge guardada')
+      setPickFor(null)
+      void load()
+    } catch (e) {
+      toast.error(apiError(e, 'No se pudo guardar la persona que recoge'))
+    } finally {
+      setPickBusy(false)
+    }
+  }
   // Recibido
   const [recvFor, setRecvFor] = useState<EquipReturnView | null>(null)
   const [recvCond, setRecvCond] = useState<'buen_estado' | 'danado' | 'desechado'>('buen_estado')
@@ -172,13 +194,23 @@ export default function ReturnsTab() {
       <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
         {loading ? <div className="flex justify-center py-12"><Spinner /></div> : (
           <table className="w-full text-sm">
-            <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200 bg-slate-50"><th className="px-3 py-2">N°</th><th className="px-3">Pedido</th><th className="px-3">Cliente</th><th className="px-3">Equipos</th><th className="px-3">Solicitado</th><th className="px-3 text-right">Saldo no cobrado</th><th className="px-3 text-right">Costo</th><th className="px-3">Guía y seguimiento</th><th className="px-3">Estado</th><th className="px-3 text-center">Recibido</th><th /></tr></thead>
+            <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200 bg-slate-50"><th className="px-3 py-2">N°</th><th className="px-3">Pedido</th><th className="px-3">Cliente</th><th className="px-3">Recoge</th><th className="px-3">Equipos</th><th className="px-3">Solicitado</th><th className="px-3 text-right">Saldo no cobrado</th><th className="px-3 text-right">Costo</th><th className="px-3">Guía y seguimiento</th><th className="px-3">Estado</th><th className="px-3 text-center">Recibido</th><th /></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {paging.rows.map((r) => (
                 <tr key={r.id}>
                   <td className="px-3 py-2 font-medium">{r.return_number}</td>
                   <td className="px-3">{r.order_id ? <button type="button" className="text-indigo-600 hover:underline" onClick={() => setDetailId(r.order_id)}>N° {r.order_number}</button> : '—'}</td>
                   <td className="px-3">{r.customer_name}<span className="block text-xs text-slate-400">{r.guide_number}</span></td>
+                  <td className="px-3 min-w-36">
+                    {r.pickup_name ? (
+                      <div className="flex items-start gap-1">
+                        <div><span className="text-slate-700">{r.pickup_name}</span><span className="block text-xs text-slate-400">{[r.pickup_doc && `${r.pickup_doc_type || 'DNI'} ${r.pickup_doc}`, r.pickup_phone].filter(Boolean).join(' · ')}</span></div>
+                        {can && r.status !== 'anulado' && <button type="button" title="Editar quién recoge" aria-label={`Editar quién recoge el retorno ${r.return_number}`} onClick={() => openPickup(r)} className="p-1 rounded text-slate-400 hover:text-indigo-600 hover:bg-slate-100"><Pencil size={13} /></button>}
+                      </div>
+                    ) : can && r.status !== 'anulado' ? (
+                      <button type="button" aria-label={`Registrar quién recoge el retorno ${r.return_number}`} onClick={() => openPickup(r)} className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100 whitespace-nowrap"><UserPlus size={12} /> Registrar quién recoge</button>
+                    ) : <span className="text-slate-300">Sin registrar</span>}
+                  </td>
                   <td className="px-3 text-slate-600">{r.items_text}<span className="block text-xs text-slate-400">{CONDITION_LABEL[r.condition]}</span></td>
                   <td className="px-3 whitespace-nowrap">{fmtDate(r.requested_at)}</td>
                   <td className="px-3 text-right">{money(r.unpaid_balance)}</td>
@@ -217,7 +249,7 @@ export default function ReturnsTab() {
                   </td>
                 </tr>
               ))}
-              {rows.length === 0 && <tr><td colSpan={11} className="text-center text-slate-400 py-10">No hay retornos en esta vista.</td></tr>}
+              {rows.length === 0 && <tr><td colSpan={12} className="text-center text-slate-400 py-10">No hay retornos en esta vista.</td></tr>}
             </tbody>
           </table>
         )}
@@ -231,6 +263,14 @@ export default function ReturnsTab() {
           <div><label className={LABEL}>Código de Shalom (4 caracteres)</label><input value={guideCode} maxLength={4} onChange={(e) => setGuideCode(e.target.value.toUpperCase())} placeholder="Si ya viene en la guía, déjalo vacío" className={INPUT + ' font-mono w-48'} /></div>
           <p className="text-xs text-slate-500">Con el formato de Shalom (número y código) se vincula el seguimiento: verás si el retorno está En origen, En tránsito, En destino o Entregado, y el panel avisará cuando llegue a destino. Cambiar la guía reinicia el seguimiento.</p>
           <div className="flex justify-end gap-2"><button type="button" className={BTN_SECONDARY} onClick={() => setGuideFor(null)}>Cancelar</button><button type="button" className={BTN_PRIMARY} disabled={guideBusy} onClick={() => void saveGuide()}>{guideBusy ? 'Guardando…' : 'Guardar guía'}</button></div>
+        </div>
+      </Modal>
+
+      <Modal open={pickFor != null} onClose={() => setPickFor(null)} title={pickFor ? `Quién recoge el retorno N° ${pickFor.return_number}` : ''}>
+        <div className="space-y-3">
+          <PickupFields value={pickForm} onChange={setPickForm} />
+          <p className="text-xs text-slate-500">Deja el nombre vacío (y el resto) para quitar a la persona registrada. No cambia el estado del retorno.</p>
+          <div className="flex justify-end gap-2"><button type="button" className={BTN_SECONDARY} onClick={() => setPickFor(null)}>Cancelar</button><button type="button" className={BTN_PRIMARY} disabled={pickBusy} onClick={() => void savePickup()}>{pickBusy ? 'Guardando…' : 'Guardar'}</button></div>
         </div>
       </Modal>
 

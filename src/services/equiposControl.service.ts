@@ -32,7 +32,14 @@ export interface EquipReturnView {
   action_taken: string
   notes: string
   reshipped: boolean
+  /** Persona que recoge el retorno (vacío = sin registrar). */
+  pickup_name?: string
+  pickup_doc_type?: string
+  pickup_doc?: string
+  pickup_phone?: string
 }
+
+export interface PickupPerson { name: string; doc_type: string; doc: string; phone: string }
 
 export const RETURN_STATUS_LABEL: Record<string, string> = {
   solicitado: 'Solicitado', en_camino: 'En camino', recibido: 'Recibido', desechado_por_agencia: 'Desechado por la agencia', anulado: 'Anulado',
@@ -49,6 +56,7 @@ export interface ReturnInput {
   return_cost: number
   condition: 'buen_estado' | 'danado'
   notes: string
+  pickup?: PickupPerson
 }
 
 export interface ReturnUpdate {
@@ -150,6 +158,8 @@ export const equiposControl = {
   /** Guarda la guía del retorno y, si es de Shalom (con código), la vincula. Devuelve avisos de lo que faltó. */
   setReturnGuide: (id: number, guide_number: string, code?: string) =>
     api.patch<{ data: EquipReturnView; warnings?: string[] }>(`${base}/returns/${id}/guide`, { guide_number, code }).then((r) => ({ view: r.data.data, warnings: r.data.warnings ?? [] })),
+  /** Registra o corrige quién recoge el retorno (vacío = quitarla). */
+  setReturnPickup: (id: number, b: PickupPerson) => api.patch<{ data: EquipReturnView }>(`${base}/returns/${id}/pickup`, b).then((r) => r.data.data),
   refreshReturnTracking: (id: number) => api.post<{ data: EquipReturnView }>(`${base}/returns/${id}/provider/refresh`).then((r) => r.data.data),
   /** Casilla «Recibido»: cierra el retorno; en buen estado reingresa al stock. */
   receiveReturn: (id: number, b: { condition: 'buen_estado' | 'danado'; discarded?: boolean; return_cost?: number; unpaid_balance?: number; notes?: string }) =>

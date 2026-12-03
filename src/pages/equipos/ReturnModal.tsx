@@ -4,6 +4,7 @@ import Modal from '@/components/ui/Modal'
 import { equiposControl, type ReturnableItem } from '@/services/equiposControl.service'
 import { apiError, BTN_PRIMARY, BTN_SECONDARY, INPUT } from './common'
 import { useConfirm } from './ConfirmProvider'
+import PickupFields, { EMPTY_PICKUP, pickupError, type PickupForm } from './PickupFields'
 
 /** Registro de retorno de un pedido: completo (en tránsito o en agencia) o parcial por producto (también sobre un envío ya recogido). Pide el PIN. */
 export default function ReturnModal({ open, orderId, onClose, onDone }: {
@@ -15,12 +16,13 @@ export default function ReturnModal({ open, orderId, onClose, onDone }: {
   const confirm = useConfirm()
   const [busy, setBusy] = useState(false)
   const [ret, setRet] = useState({ cost: '0', condition: 'buen_estado' as 'buen_estado' | 'danado', notes: '' })
+  const [pickup, setPickup] = useState<PickupForm>(EMPTY_PICKUP)
   const [lines, setLines] = useState<ReturnableItem[]>([])
   const [qty, setQty] = useState<Record<number, string>>({})
   useEffect(() => {
     if (!open || !orderId) return
     setRet({ cost: '0', condition: 'buen_estado', notes: '' })
-    setLines([]); setQty({})
+    setLines([]); setQty({}); setPickup(EMPTY_PICKUP)
     let alive = true
     equiposControl.returnableItems(orderId).then((r) => {
       if (!alive) return
@@ -36,11 +38,13 @@ export default function ReturnModal({ open, orderId, onClose, onDone }: {
   const save = async () => {
     if (!orderId) return
     if (lines.length > 0 && picked.length === 0) { toast.error('Indica la cantidad a devolver de al menos un producto'); return }
+    const pe = pickupError(pickup)
+    if (pe) { toast.error(pe); return }
     const r = await confirm({ title: 'Registrar retorno', message: isFull || lines.length === 0 ? 'Se devuelve todo el pedido. Requiere tu PIN.' : 'Se devuelve solo lo indicado; el pedido sigue vigente. Requiere tu PIN.', pin: true, confirmLabel: 'Registrar retorno' })
     if (!r) return
     setBusy(true)
     try {
-      await equiposControl.createReturn({ order_id: orderId, items: lines.length > 0 ? picked : undefined, return_cost: Number(ret.cost) || 0, condition: ret.condition, notes: ret.notes }, r.pin)
+      await equiposControl.createReturn({ order_id: orderId, items: lines.length > 0 ? picked : undefined, return_cost: Number(ret.cost) || 0, condition: ret.condition, notes: ret.notes, pickup: { ...pickup, name: pickup.name.trim(), doc: pickup.doc.trim(), phone: pickup.phone.trim() } }, r.pin)
       toast.success('Retorno registrado')
       onClose()
       onDone()
@@ -69,6 +73,7 @@ export default function ReturnModal({ open, orderId, onClose, onDone }: {
           <div><label className="block text-sm font-medium text-slate-700 mb-1">Condición</label><select value={ret.condition} onChange={(e) => setRet({ ...ret, condition: e.target.value as 'buen_estado' | 'danado' })} className={INPUT}><option value="buen_estado">Buen estado</option><option value="danado">Dañado</option></select></div>
           <div><label className="block text-sm font-medium text-slate-700 mb-1">Costo del retorno</label><input type="number" min={0} step="0.01" value={ret.cost} onChange={(e) => setRet({ ...ret, cost: e.target.value })} className={INPUT} /></div>
         </div>
+        <fieldset className="border border-slate-200 rounded-lg p-3"><legend className="px-1 text-sm font-medium text-slate-700">Persona que recoge <span className="font-normal text-slate-400">(opcional, se puede completar después)</span></legend><PickupFields value={pickup} onChange={setPickup} /></fieldset>
         <input value={ret.notes} onChange={(e) => setRet({ ...ret, notes: e.target.value })} placeholder="Observaciones" className={INPUT} />
         <div className="flex justify-end gap-2"><button type="button" className={BTN_SECONDARY} onClick={onClose}>Cancelar</button><button type="button" className={BTN_PRIMARY} disabled={busy} onClick={() => void save()}>Registrar</button></div>
       </div>
