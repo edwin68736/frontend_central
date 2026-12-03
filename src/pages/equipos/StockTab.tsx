@@ -9,6 +9,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import {
   equiposService,
   EQUIP_KIND_LABEL,
+  type DamagedEntry,
   type EquipKind,
   type EquipMovement,
   type EquipStockRow,
@@ -18,6 +19,7 @@ import PaginationBar from '@/components/ui/PaginationBar'
 import SearchSelect from '@/components/ui/SearchSelect'
 import { equiposWarehouses, type Warehouse } from '@/services/equiposWarehouses.service'
 import { useConfirm } from './ConfirmProvider'
+import { fmtDate } from './ordersCommon'
 import { useDebounced, usePaging } from './hooks'
 import { apiError, BTN_PRIMARY, BTN_SECONDARY, currentPeriod, formatDateTime, INPUT, LABEL, SemaphoreBadge } from './common'
 
@@ -48,6 +50,14 @@ export default function StockTab() {
   const [kardex, setKardex] = useState<EquipStockRow | null>(null)
   const [moves, setMoves] = useState<EquipMovement[]>([])
   const [movesLoading, setMovesLoading] = useState(false)
+  // Historial de dañados de un producto
+  const [dmgFor, setDmgFor] = useState<EquipStockRow | null>(null)
+  const [dmgRows, setDmgRows] = useState<DamagedEntry[]>([])
+  const [dmgLoading, setDmgLoading] = useState(false)
+  const openDamaged = async (r: EquipStockRow) => {
+    setDmgFor(r); setDmgRows([]); setDmgLoading(true)
+    try { setDmgRows(await equiposService.damagedHistory(r.product_id)) } catch (e) { toast.error(apiError(e, 'No se pudo cargar el historial de dañados')) } finally { setDmgLoading(false) }
+  }
 
   const [form, setForm] = useState<{ open: boolean; productId: number | ''; type: MovementKind; qty: string; date: string; note: string; cost: string }>({
     open: false, productId: '', type: 'ingreso', qty: '', date: '', note: '', cost: '',
@@ -268,7 +278,7 @@ export default function StockTab() {
                     <td className="px-3 py-2 text-right">{num(r.reingresos)}</td>
                     <td className="px-3 py-2 text-right">{num(r.adjustments)}</td>
                     <td className={`px-3 py-2 text-right font-semibold border-l border-slate-100 ${r.current < 0 ? 'text-red-600' : 'text-slate-800'}`}>{r.current}</td>
-                    <td className={`px-3 py-2 text-right ${(r.damaged ?? 0) > 0 ? 'font-medium text-red-600' : 'text-slate-400'}`}>{num(r.damaged ?? 0)}</td>
+                    <td className={`px-3 py-2 text-right ${(r.damaged ?? 0) > 0 ? 'font-medium text-red-600' : 'text-slate-400'}`}><span>{num(r.damaged ?? 0)}</span>{(r.damaged ?? 0) > 0 && <button type="button" onClick={() => void openDamaged(r)} title="Ver historial de dañados" aria-label={`Ver historial de dañados de ${r.code}`} className="ml-1.5 inline-flex align-middle p-1 rounded text-slate-400 hover:text-red-600 hover:bg-slate-100"><History size={13} /></button>}</td>
                     <td className="px-3 py-2 text-center"><SemaphoreBadge value={r.semaphore} /></td>
                     <td className="px-3 py-2 text-right whitespace-nowrap">
                       <button type="button" className={BTN_SECONDARY} onClick={() => void openKardex(r)} title="Ver kardex del producto">
@@ -308,6 +318,28 @@ export default function StockTab() {
         El stock sale del kardex de cada producto (no de fórmulas): inicial + ingresos + reingresos + ajustes − salidas = stock actual (al cierre del mes elegido). Las salidas
         vienen de los pedidos y de los componentes de los combos, separadas por tipo de salida.
       </p>
+
+      <Modal open={!!dmgFor} onClose={() => setDmgFor(null)} title={dmgFor ? `Dañados — ${dmgFor.code}` : ''} maxWidth="max-w-3xl">
+        {dmgFor && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-600">Retornos recibidos en estado «dañado» que suman a este producto. No vuelven al stock.</p>
+            {dmgLoading ? <div className="flex justify-center py-8"><Spinner /></div> : (
+              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                <table className="w-full text-sm">
+                  <thead><tr className="text-left text-xs text-slate-500 bg-slate-50 border-b border-slate-200"><th className="px-3 py-2">Recibido</th><th className="px-3">Retorno</th><th className="px-3">Pedido</th><th className="px-3">Cliente</th><th className="px-3 text-right">Cant.</th><th className="px-3">Observaciones</th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {dmgRows.map((e) => (
+                      <tr key={e.return_id}><td className="px-3 py-2 whitespace-nowrap">{fmtDate(e.received_at)}</td><td className="px-3">N° {e.return_number}</td><td className="px-3">{e.order_id ? `N° ${e.order_number}` : '—'}</td><td className="px-3">{e.customer_name}</td><td className="px-3 text-right font-medium text-red-600">{e.quantity}</td><td className="px-3 text-slate-500">{e.notes}</td></tr>
+                    ))}
+                    {dmgRows.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-400">Sin retornos dañados registrados.</td></tr>}
+                  </tbody>
+                  {dmgRows.length > 0 && <tfoot><tr className="bg-slate-50 font-semibold text-slate-700"><td className="px-3 py-2" colSpan={4}>Total</td><td className="px-3 text-right text-red-600">{dmgRows.reduce((a, e) => a + e.quantity, 0)}</td><td /></tr></tfoot>}
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <Modal open={!!kardex} onClose={() => setKardex(null)} title={kardex ? `Kardex — ${kardex.code}` : ''} maxWidth="max-w-3xl">
         {kardex && (

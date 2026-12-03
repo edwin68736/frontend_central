@@ -300,6 +300,17 @@ export interface CatalogImportResult {
 
 const base = '/superadmin/equipos'
 
+export interface DamagedEntry {
+  return_id: number
+  return_number: number
+  order_id: number | null
+  order_number: number
+  customer_name: string
+  quantity: number
+  received_at: string | null
+  notes: string
+}
+
 export const equiposService = {
   listProducts: (params?: { q?: string; kind?: string; include_inactive?: boolean }) =>
     api
@@ -338,6 +349,9 @@ export const equiposService = {
     api.get<{ period: string; data: EquipStockRow[] }>(`${base}/stock`, { params: { period } }).then((r) => ({ period: r.data.period, rows: r.data.data ?? [] })),
   movements: (productId: number, limit = 200) =>
     api.get<{ data: EquipMovement[] }>(`${base}/stock/${productId}/movements`, { params: { limit } }).then((r) => r.data.data ?? []),
+  /** Retornos recibidos «dañados» que suman a la columna Dañados del producto. */
+  damagedHistory: (productId: number) =>
+    api.get<{ data: DamagedEntry[] }>(`${base}/stock/${productId}/damaged`).then((r) => r.data.data ?? []),
   addMovement: (body: EquipMovementInput, pin?: string) =>
     api.post(`${base}/stock/movements`, body, pin ? { headers: { 'X-Security-Pin': pin } } : undefined).then((r) => r.data.data),
 
