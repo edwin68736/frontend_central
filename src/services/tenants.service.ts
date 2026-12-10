@@ -230,6 +230,22 @@ export const tenantsService = {
     await api.put(`/superadmin/tenants/${id}/restaurant-recipes`, { enabled })
   },
 
+  /** Vista previa (24 h) del aviso semanal de comprobantes aceptados para una empresa. */
+  async getWeeklyNoticePreview(id: number): Promise<{ enabled: boolean; until: string | null }> {
+    const { data } = await api.get<{ data: { enabled: boolean; until: string | null } }>(
+      `/superadmin/tenants/${id}/weekly-notice-preview`,
+    )
+    return data.data
+  },
+
+  async setWeeklyNoticePreview(id: number, enabled: boolean): Promise<{ enabled: boolean; until: string | null }> {
+    const { data } = await api.put<{ data: { enabled: boolean; until: string | null } }>(
+      `/superadmin/tenants/${id}/weekly-notice-preview`,
+      { enabled },
+    )
+    return data.data
+  },
+
   async getModules(id: number): Promise<TenantModule[]> {
     const { data } = await api.get<{ data: TenantModule[] }>(`/superadmin/tenants/${id}/modules`)
     return data.data ?? []
