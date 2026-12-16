@@ -34,7 +34,7 @@ const STATUS_CONFIG = {
 }
 
 function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' })
+  return new Date(d).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 function daysLeft(end: string): number {
@@ -134,7 +134,7 @@ export default function SubscriptionsPage() {
     start.setHours(0, 0, 0, 0)
     const end = new Date(start)
     end.setMonth(end.getMonth() + months)
-    const fmt = (d: Date) => d.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' })
+    const fmt = (d: Date) => d.toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' })
     return { startLabel: fmt(start), endLabel: fmt(end) }
   })()
   const [saving, setSaving] = useState(false)
