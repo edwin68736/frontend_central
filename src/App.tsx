@@ -20,6 +20,7 @@ import FleetMigrationsPage from '@/pages/migrations/FleetMigrationsPage'
 import FiscalDocumentsPage from '@/pages/fiscal/FiscalDocumentsPage'
 import OperacionesFiscalesPage from '@/pages/fiscal/OperacionesFiscalesPage'
 import EquiposPage from '@/pages/equipos/EquiposPage'
+import AppReleasesPage from '@/pages/app-releases/AppReleasesPage'
 import Spinner from '@/components/ui/Spinner'
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -72,6 +73,7 @@ function AppRoutes() {
         <Route path="/fiscal" element={<RequirePermission permission="fiscal.view"><FiscalDocumentsPage /></RequirePermission>} />
         <Route path="/fiscal-operations" element={<RequirePermission permission="fiscal.view"><OperacionesFiscalesPage /></RequirePermission>} />
         <Route path="/equipos" element={<RequirePermission permission="equipos.view"><EquiposPage /></RequirePermission>} />
+        <Route path="/app-releases" element={<RequirePermission permission="app_releases.view"><AppReleasesPage /></RequirePermission>} />
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
       </Route>
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
