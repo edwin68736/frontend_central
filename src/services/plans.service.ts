@@ -12,6 +12,8 @@ export interface SaasModule {
   implemented: boolean
   /** Keys de módulos de los que depende (CSV). Ej. "cashbank" para sales. */
   requires: string
+  /** A qué producto pertenece: tukifac, tukichef o shared. */
+  product?: 'tukifac' | 'tukichef' | 'shared' | string
   sort_order: number
   active: boolean
 }
@@ -44,6 +46,8 @@ export interface SaasPlan {
   max_users?: number
   max_branches?: number
   max_products?: number
+  /** Personal operativo de Tukichef: 0 = comparte el tope de usuarios, -1 = ilimitado, N>0 = tope propio. */
+  max_staff?: number
   /** Los 4 ciclos fijos del plan con su descuento — siempre 4, ver backend saas.LoadPlanCycles. */
   cycles: PlanCycle[]
   created_at: string
@@ -69,6 +73,7 @@ export interface CreatePlanInput {
   max_users?: number
   max_branches?: number
   max_products?: number
+  max_staff?: number
   cycles: PlanCycleInput[]
 }
 

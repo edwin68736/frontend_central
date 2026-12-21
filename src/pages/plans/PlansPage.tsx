@@ -38,6 +38,20 @@ function previewCycleAmounts(price: number, months: number, discountType: Discou
   return { gross, net: Math.max(0, +(gross - discount).toFixed(2)) }
 }
 
+/** Texto del tope de personal de Tukichef (max_staff): 0 comparte Usuarios, -1 ilimitado, N tope propio. */
+function staffLimitLabel(maxStaff?: number): string {
+  const n = maxStaff ?? 0
+  if (n < 0) return '∞'
+  if (n === 0) return 'comparte Usuarios'
+  return String(n)
+}
+
+const MODULE_GROUPS: { product: string; title: string }[] = [
+  { product: 'tukifac', title: 'Tukifac' },
+  { product: 'shared', title: 'Compartidos' },
+  { product: 'tukichef', title: 'Tukichef' },
+]
+
 export default function PlansPage() {
   const [plans, setPlans] = useState<SaasPlan[]>([])
   const [modules, setModules] = useState<SaasModule[]>([])
@@ -47,7 +61,7 @@ export default function PlansPage() {
   const emptyForm: CreatePlanInput = {
     name: '', description: '', price: 0, billing_cycle: 'monthly', modules: [],
     is_unlimited_documents: false, monthly_documents_limit: 50,
-    max_users: 0, max_branches: 0, max_products: 0,
+    max_users: 0, max_branches: 0, max_products: 0, max_staff: 0,
     cycles: emptyCycles(),
   }
   const [form, setForm] = useState<CreatePlanInput>(emptyForm)
@@ -126,6 +140,7 @@ export default function PlansPage() {
       max_users: plan.max_users ?? 0,
       max_branches: plan.max_branches ?? 0,
       max_products: plan.max_products ?? 0,
+      max_staff: plan.max_staff ?? 0,
       cycles: FIXED_CYCLE_MONTHS.map(months => {
         const existing = (plan.cycles ?? []).find(c => c.months === months)
         return existing
@@ -243,6 +258,9 @@ export default function PlansPage() {
             </p>
             <p className="text-xs text-gray-400">
               Límites — Usuarios: {plan.max_users ? plan.max_users : '∞'} · Sucursales: {plan.max_branches ? plan.max_branches : '∞'} · Productos: {plan.max_products ? plan.max_products : '∞'}
+            </p>
+            <p className="text-xs text-gray-400">
+              Personal Tukichef: {staffLimitLabel(plan.max_staff)}
             </p>
 
             {plan.billing_cycle !== 'lifetime' && (plan.cycles ?? []).some(c => c.enabled) && (
@@ -449,40 +467,62 @@ export default function PlansPage() {
                   onChange={e => setForm(f => ({ ...f, max_products: parseInt(e.target.value, 10) || 0 }))} />
               </div>
             </div>
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <label className="block text-xs text-slate-600 mb-1">Personal de Tukichef (mozos, cajeros, cocina…)</label>
+              <input type="number" min={-1}
+                className="w-40 border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
+                value={form.max_staff ?? 0}
+                onChange={e => {
+                  const n = parseInt(e.target.value, 10)
+                  setForm(f => ({ ...f, max_staff: Number.isNaN(n) ? 0 : Math.max(-1, n) }))
+                }} />
+              <p className="text-[11px] text-slate-500 mt-1">
+                0 = comparte el tope de Usuarios (cuenta dentro de él) · -1 = ilimitado · N = tope propio de N personas, aparte de Usuarios.
+              </p>
+            </div>
           </div>
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">Módulos incluidos</label>
             <p className="text-xs text-slate-500 mb-2">Al elegir un módulo se incluyen sus dependencias. Los "Próximamente" aún no están implementados pero puedes pre-asignarlos.</p>
-            <div className="grid grid-cols-2 gap-2">
-              {modules.filter(m => m.active).map(m => {
-                const selected = form.modules.includes(m.key)
-                const deps = moduleRequires(m)
-                return (
-                  <button
-                    key={m.key}
-                    type="button"
-                    onClick={() => toggleModule(m.key)}
-                    className={`flex flex-col items-start gap-0.5 px-3 py-2 rounded-lg text-sm border text-left transition-colors ${
-                      selected
-                        ? 'bg-indigo-100 border-indigo-400 text-indigo-800'
-                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <CheckCircle2 size={14} className={selected ? 'text-indigo-600' : 'text-slate-400'} />
-                      {m.name}
-                      {!m.implemented && (
-                        <span className="text-[9px] font-semibold uppercase px-1 py-0.5 rounded bg-slate-200 text-slate-500">Próximamente</span>
-                      )}
-                    </span>
-                    {deps.length > 0 && (
-                      <span className="text-[10px] text-slate-400 ml-6">incluye: {deps.join(', ')}</span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
+            {MODULE_GROUPS.map(g => {
+              const list = modules.filter(m => m.active && (m.product || 'shared') === g.product)
+              if (list.length === 0) return null
+              return (
+                <div key={g.product} className="mb-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">{g.title}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {list.map(m => {
+                      const selected = form.modules.includes(m.key)
+                      const deps = moduleRequires(m)
+                      return (
+                        <button
+                          key={m.key}
+                          type="button"
+                          onClick={() => toggleModule(m.key)}
+                          className={`flex flex-col items-start gap-0.5 px-3 py-2 rounded-lg text-sm border text-left transition-colors ${
+                            selected
+                              ? 'bg-indigo-100 border-indigo-400 text-indigo-800'
+                              : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-300'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <CheckCircle2 size={14} className={selected ? 'text-indigo-600' : 'text-slate-400'} />
+                            {m.name}
+                            {!m.implemented && (
+                              <span className="text-[9px] font-semibold uppercase px-1 py-0.5 rounded bg-slate-200 text-slate-500">Próximamente</span>
+                            )}
+                          </span>
+                          {deps.length > 0 && (
+                            <span className="text-[10px] text-slate-400 ml-6">incluye: {deps.join(', ')}</span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
           </div>
 
           <div className="flex gap-3 pt-2">
