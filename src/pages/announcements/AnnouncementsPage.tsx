@@ -259,7 +259,7 @@ export default function AnnouncementsPage() {
             <p className="text-sm text-slate-700">
               {toToggle.active
                 ? `«${toToggle.title}» dejará de mostrarse a los usuarios.`
-                : `«${toToggle.title}» se mostrará a ${PRODUCT_LABEL[toToggle.product].toLowerCase()} (todos los tenants), una vez por usuario, en el próximo inicio de sesión o en pocos minutos si ya tienen la app abierta.`}
+                : `«${toToggle.title}» se mostrará a: ${PRODUCT_LABEL[toToggle.product]} (todos los tenants), una vez por usuario, en el próximo inicio de sesión o en pocos minutos si ya tienen la app abierta.`}
             </p>
             <Preview title={toToggle.title} html={toToggle.body_html} />
             <div className="flex justify-end gap-2">
