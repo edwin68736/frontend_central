@@ -16,6 +16,7 @@
     "@tailwindcss/vite": "^4.2.1",
     "@tanstack/react-table": "^8.21.3",
     "axios": "^1.13.6",
+    "dompurify": "^3.5.2",
     "hucre": "^0.5.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.576.0",

@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Boxes,
   Download,
+  Megaphone,
 } from 'lucide-react'
 
 // Cada item declara el permiso que lo habilita (Fase 9 §4) — el sidebar se filtra con
@@ -43,6 +44,7 @@ const navItems = [
   { to: '/saas-billing', label: 'Cobros SaaS', icon: CreditCard, permission: 'ajustes.view' },
   { to: '/document-packages', label: 'Paquetes docs', icon: FileCheck, permission: 'documentos.view' },
   { to: '/equipos', label: 'Equipos', icon: Boxes, permission: 'equipos.view' },
+  { to: '/announcements', label: 'Avisos globales', icon: Megaphone, permission: 'announcements.view' },
   { to: '/app-releases', label: 'Versiones de apps', icon: Download, permission: 'app_releases.view' },
   { to: '/users', label: 'Usuarios', icon: Users, permission: 'usuarios_central.view' },
   { to: '/roles', label: 'Roles', icon: ShieldCheck, permission: 'roles.view' },
