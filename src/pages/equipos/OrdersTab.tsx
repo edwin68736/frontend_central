@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router-dom'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Banknote, Eye, MoreVertical, Pencil, Plus, Printer, Search } from 'lucide-react'
+import { Banknote, Eye, FileSpreadsheet, MoreVertical, Pencil, Plus, Printer, Search } from 'lucide-react'
 import PaginationBar from '@/components/ui/PaginationBar'
 import type { PerPageOption } from '@/services/pagination'
 import Spinner from '@/components/ui/Spinner'
@@ -14,6 +14,7 @@ import OrderDetail from './OrderDetail'
 import { useDebounced } from './hooks'
 import LabelPrintModal from './LabelPrintModal'
 import OrderEditor from './OrderEditor'
+import ShalomExportModal from './ShalomExportModal'
 import ShippingDataModal from './ShippingDataModal'
 import PaymentModal from './PaymentModal'
 import { fmtDate, money, PaymentBadge, SELECT, ShipmentBadge, UserBadge } from './ordersCommon'
@@ -65,6 +66,7 @@ export default function OrdersTab() {
   const [perPage, setPerPage] = useState<PerPageOption>(25)
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [labelIds, setLabelIds] = useState<number[]>([])
+  const [shalomIds, setShalomIds] = useState<number[]>([])
   const dq = useDebounced(q, 450)
   const canShip = hasPermission('equipos.shipments')
   const [users, setUsers] = useState<{ id: number; name: string }[]>([])
@@ -155,6 +157,7 @@ export default function OrdersTab() {
         <input type="date" aria-label="Desde" value={filter.from ?? ''} onChange={(e) => setF({ from: e.target.value || undefined })} className={SELECT} />
         <input type="date" aria-label="Hasta" value={filter.to ?? ''} onChange={(e) => setF({ to: e.target.value || undefined })} className={SELECT} />
         {canShip && selected.size > 0 && <button type="button" className={BTN_PRIMARY} onClick={() => setLabelIds([...selected])}><Printer size={16} /> {`Imprimir rótulos (${selected.size})`}</button>}
+        {canShip && selected.size > 0 && <button type="button" className={BTN_PRIMARY} onClick={() => setShalomIds([...selected])}><FileSpreadsheet size={16} /> {`Excel Shalom (${selected.size})`}</button>}
         {canCreate && <button type="button" className={BTN_PRIMARY} onClick={() => setEditor({ open: true })}><Plus size={16} /> Nuevo pedido</button>}
       </div>
 
@@ -249,6 +252,7 @@ export default function OrdersTab() {
         suggestedAmount={payFor && payFor.balance_amount > 0 ? payFor.balance_amount : undefined}
       />
       <LabelPrintModal ids={labelIds} onClose={() => setLabelIds([])} onDone={() => { setSelected(new Set()); void load() }} />
+      <ShalomExportModal ids={shalomIds} onClose={() => setShalomIds([])} />
       <ShippingDataModal order={shipEdit} onClose={() => setShipEdit(null)} onSaved={() => void load()} />
       <OrderDetail
         orderId={detailId} onClose={() => setDetailId(null)} onChanged={() => void load()}
