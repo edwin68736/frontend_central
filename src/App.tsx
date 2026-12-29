@@ -6,6 +6,9 @@ import MainLayout from '@/layouts/MainLayout'
 import LoginPage from '@/pages/auth/LoginPage'
 import DashboardPage from '@/pages/dashboard/DashboardPage'
 import TenantsPage from '@/pages/tenants/TenantsPage'
+import VencimientosPage from '@/pages/vencimientos/VencimientosPage'
+import AltasPage from '@/pages/altas/AltasPage'
+import ReportesPage from '@/pages/reportes/ReportesPage'
 import EmpresasFacturadorPage from '@/pages/empresas-facturador/EmpresasFacturadorPage'
 import PlansPage from '@/pages/plans/PlansPage'
 import SubscriptionsPage from '@/pages/subscriptions/SubscriptionsPage'
@@ -56,6 +59,9 @@ function AppRoutes() {
             nunca redirige: muestra una pantalla de acceso denegado en el propio lugar (Fase 9 §3). */}
         <Route path="/dashboard" element={<RequirePermission permission="dashboard.view"><DashboardPage /></RequirePermission>} />
         <Route path="/tenants" element={<RequirePermission permission="empresas.view"><TenantsPage /></RequirePermission>} />
+        <Route path="/vencimientos" element={<RequirePermission permission="empresas.view"><VencimientosPage /></RequirePermission>} />
+        <Route path="/altas" element={<RequirePermission permission="empresas.view"><AltasPage /></RequirePermission>} />
+        <Route path="/reportes" element={<RequirePermission permission="empresas.view"><ReportesPage /></RequirePermission>} />
         <Route path="/empresas-facturador" element={<RequirePermission permission="facturador.view"><EmpresasFacturadorPage /></RequirePermission>} />
         <Route path="/empresas-sunat" element={<Navigate to="/empresas-facturador" replace />} />
         <Route path="/empresas-pse" element={<Navigate to="/empresas-facturador" replace />} />

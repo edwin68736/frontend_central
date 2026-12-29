@@ -18,6 +18,8 @@ export interface UbigeoSelectsProps {
   selectClassName?: string
   /** Deshabilitar selects */
   disabled?: boolean
+  /** Rejilla de los tres desplegables. */
+  className?: string
 }
 
 export function UbigeoSelects({
@@ -27,6 +29,7 @@ export function UbigeoSelects({
   onChange,
   selectClassName = 'w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white',
   disabled = false,
+  className = 'grid grid-cols-1 sm:grid-cols-3 gap-3',
 }: UbigeoSelectsProps) {
   const [regiones, setRegiones] = useState<UbiRegion[]>([])
   const [provincias, setProvincias] = useState<UbiProvincia[]>([])
@@ -79,7 +82,7 @@ export function UbigeoSelects({
   }
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <div className={className}>
       <div>
         <label className="block text-xs font-medium text-slate-600 mb-1">Departamento</label>
         <select

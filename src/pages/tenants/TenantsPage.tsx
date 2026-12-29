@@ -4,9 +4,10 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
+import { useAuth } from '@/contexts/AuthContext'
 import {
   Plus, Search, RefreshCw, Edit, Power, Layers, ChevronDown, Shield, SearchCheck, Trash2, AlertTriangle, LogIn, Loader2,
-  Upload, FileSpreadsheet,
+  Upload, FileSpreadsheet, ArrowUp, ArrowDown, ArrowUpDown, NotebookPen, Building2, CreditCard, KeyRound, Users,
 } from 'lucide-react'
 import {
   tenantsService,
@@ -18,13 +19,16 @@ import {
   type SunatConfigResponse,
   type SunatConfigUpdate,
   type TenantConectadoFacturador,
+  type TenantListParams,
+  type TenantSortKey,
+  type TenantProfileOptions,
 } from '@/services/tenants.service'
 import { consultaService } from '@/services/consulta.service'
 import { plansService, type SaasPlan, type SaasModule } from '@/services/plans.service'
 import { paymentsService } from '@/services/payments.service'
 import { saasSettingsService, type PaymentMethodConfig } from '@/services/saasSettings.service'
-import { subscriptionsService, type SaasSubscription } from '@/services/subscriptions.service'
-import { getRootDomain, getTenantHost, resolveTenantUrl, buildMasterAccessUrl } from '@/utils/tenantUrl'
+import { type SaasSubscription } from '@/services/subscriptions.service'
+import { getRootDomain, resolveTenantUrl, buildMasterAccessUrl } from '@/utils/tenantUrl'
 import { fileToBase64Binary, fileToBase64Text } from '@/utils/fileBase64'
 import { exportTableToExcel, type ExportColumn } from '@/utils/exportExcel'
 import { cycleLabelWithBonus } from '@/utils/billingCycle'
@@ -37,6 +41,8 @@ import ActionMenu from '@/components/ui/ActionMenu'
 import Spinner from '@/components/ui/Spinner'
 import PaginationBar from '@/components/ui/PaginationBar'
 import type { PerPageOption } from '@/services/pagination'
+import { TenantProfileModal } from './TenantProfileModal'
+import { CERTIFICATE_LABELS, DEFAULT_CHANNELS, ENTRY_TYPE_LABELS, TAX_REGIME_LABELS, TRAINING_LABELS } from './entryTypes'
 import { RecipesToggle } from './RecipesToggle'
 import { WeeklyNoticePreviewToggle } from './WeeklyNoticePreviewToggle'
 
@@ -55,6 +61,57 @@ const formatDateOnly = (iso?: string | null) => {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
   return d.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+/** Columnas de la tabla; las que traen `sort` se ordenan al hacer clic en el encabezado. */
+const COLUMNS: { label: string; sort?: TenantSortKey }[] = [
+  { label: 'Empresa', sort: 'name' },
+  { label: 'Vencimiento', sort: 'end_date' },
+  { label: 'Rubro' },
+  { label: 'Contacto' },
+  { label: 'RUC', sort: 'ruc' },
+  { label: 'Vendedor', sort: 'seller' },
+  { label: 'Canal', sort: 'channel' },
+  { label: 'Plan', sort: 'plan' },
+  { label: 'Ciclo', sort: 'cycle' },
+  { label: 'Activación', sort: 'created_at' },
+  { label: 'Suscripción' },
+  { label: 'Modo SUNAT' },
+  { label: 'Facturador' },
+  { label: 'Estado', sort: 'status' },
+  { label: 'Acciones' },
+]
+
+/** Dirección del primer clic (la misma que usa el backend cuando no se indica `dir`). */
+const NATURAL_DIR: Record<TenantSortKey, 'asc' | 'desc'> = {
+  name: 'asc', ruc: 'asc', seller: 'asc', channel: 'asc', training: 'asc', status: 'asc', plan: 'asc', end_date: 'asc', created_at: 'desc', cycle: 'desc',
+}
+
+const CYCLE_OPTIONS = [1, 3, 6, 12]
+
+const EMPTY_CREATE_FICHA = { seller: '', channel: '', contact_name: '', contact_phone: '' }
+
+/** Día calendario de Lima (YYYY-MM-DD) con un desplazamiento en días. */
+const limaDay = (offset = 0) =>
+  new Date(Date.now() + offset * 86_400_000).toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
+
+/** Fecha de vencimiento y cuánto falta (o hace cuánto venció). */
+function ExpiryCell({ sub }: { sub?: SaasSubscription }) {
+  if (!sub) return <span className="text-slate-400 text-xs">—</span>
+  const end = new Date(sub.end_date)
+  const endDay = end.toLocaleDateString('en-CA', { timeZone: 'America/Lima' })
+  const days = Math.round((Date.parse(endDay) - Date.parse(limaDay())) / 86_400_000)
+  const plural = Math.abs(days) === 1 ? 'día' : 'días'
+  return (
+    <div className="whitespace-nowrap">
+      <div className="text-slate-600">
+        {end.toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'America/Lima' })}
+      </div>
+      <div className={`text-xs ${days < 0 ? 'text-red-600' : days <= 7 ? 'text-amber-600' : 'text-slate-400'}`}>
+        {days === 0 ? 'Vence hoy' : days > 0 ? `en ${days} ${plural}` : `venció hace ${-days} ${plural}`}
+      </div>
+    </div>
+  )
 }
 
 const subscriptionStatusVariant = (status?: string, daysOverdue?: number) => {
@@ -91,6 +148,9 @@ function SubscriptionStatusCell({ sub }: { sub?: SaasSubscription }) {
     </div>
   )
 }
+
+const filterClass =
+  'px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white'
 
 /** Fuerza minúsculas y solo caracteres válidos para subdominio (a-z, 0-9). */
 function normalizeSlugInput(raw: string): string {
@@ -287,6 +347,7 @@ type EditForm = z.infer<typeof editSchema>
 
 /* ─── component ────────────────────────────────────────────── */
 export default function TenantsPage() {
+  const { hasPermission } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const [tenants, setTenants] = useState<Tenant[]>([])
@@ -313,11 +374,35 @@ export default function TenantsPage() {
   const [createdFromFilter, setCreatedFromFilter] = useState('')
   const [createdToFilter, setCreatedToFilter] = useState('')
   const [exportingExcel, setExportingExcel] = useState(false)
+  const [planFilter, setPlanFilter] = useState(0)
+  const [cycleFilter, setCycleFilter] = useState(0)
+  const [rubroFilter, setRubroFilter] = useState('')
+  const [envFilter, setEnvFilter] = useState<'' | 'production' | 'demo'>('')
+  const [endFromFilter, setEndFromFilter] = useState('')
+  const [endToFilter, setEndToFilter] = useState('')
+  const [noPhoneFilter, setNoPhoneFilter] = useState(false)
+  const [sellerFilter, setSellerFilter] = useState('')
+  const [channelFilter, setChannelFilter] = useState('')
+  const [trainingFilter, setTrainingFilter] = useState('')
+  const [profileTenant, setProfileTenant] = useState<Tenant | null>(null)
+  const [profileOptions, setProfileOptions] = useState<TenantProfileOptions>({ sellers: [], channels: [] })
+  const fetchProfileOptions = useCallback(() => {
+    tenantsService.getProfileOptions().then(setProfileOptions).catch(() => {})
+  }, [])
+  useEffect(() => { fetchProfileOptions() }, [fetchProfileOptions])
+  const [sort, setSort] = useState<TenantSortKey>('created_at')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+  const sortBy = (key: TenantSortKey) => {
+    setSortDir(key === sort ? (sortDir === 'asc' ? 'desc' : 'asc') : NATURAL_DIR[key])
+    setSort(key)
+  }
   const [regionesFilter, setRegionesFilter] = useState<{ id: string; nombre: string }[]>([])
   const [provinciasFilter, setProvinciasFilter] = useState<{ id: string; nombre: string }[]>([])
 
   // Modals
   const [showCreate, setShowCreate] = useState(false)
+  // Datos comerciales del alta: van a la ficha, no al registro de la empresa.
+  const [createFicha, setCreateFicha] = useState(EMPTY_CREATE_FICHA)
   const [editTenant, setEditTenant] = useState<Tenant | null>(null)
   const [destroyTenant, setDestroyTenant] = useState<Tenant | null>(null)
   const [destroyOpsKey, setDestroyOpsKey] = useState('')
@@ -345,7 +430,6 @@ export default function TenantsPage() {
   const [consultandoRuc, setConsultandoRuc] = useState<'create' | 'edit' | null>(null)
   const [saasPlans, setSaasPlans] = useState<SaasPlan[]>([])
   const [moduleCatalog, setModuleCatalog] = useState<SaasModule[]>([])
-  const [subscriptionsByTenantId, setSubscriptionsByTenantId] = useState<Record<number, any>>({})
   /** ¿El plan del tenant en edición existe en el catálogo? Si no, se pide elegir uno. */
   const editPlanMatched = Boolean(editTenant && resolveTenantPlanValue(editTenant, saasPlans))
   const [page, setPage] = useState(1)
@@ -402,19 +486,37 @@ export default function TenantsPage() {
     }
   }
 
+  /** Filtros y orden activos: los usan por igual la tabla y la exportación. */
+  const listParams = useMemo<TenantListParams>(
+    () => ({
+      q: search,
+      status: statusFilter,
+      region_id: regionFilter,
+      provincia_id: provinciaFilter,
+      created_from: createdFromFilter,
+      created_to: createdToFilter,
+      plan_id: planFilter || undefined,
+      billed_months: cycleFilter || undefined,
+      rubro: rubroFilter,
+      sunat_env: envFilter,
+      end_from: endFromFilter,
+      end_to: endToFilter,
+      no_phone: noPhoneFilter ? '1' : '',
+      seller: sellerFilter,
+      channel: channelFilter,
+      training: trainingFilter,
+      sort,
+      dir: sortDir,
+    }),
+    [search, statusFilter, regionFilter, provinciaFilter, createdFromFilter, createdToFilter, planFilter,
+      cycleFilter, rubroFilter, envFilter, endFromFilter, endToFilter, noPhoneFilter, sellerFilter, channelFilter,
+      trainingFilter, sort, sortDir],
+  )
+
   const fetchTenants = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await tenantsService.list({
-        q: search,
-        status: statusFilter,
-        region_id: regionFilter,
-        provincia_id: provinciaFilter,
-        created_from: createdFromFilter,
-        created_to: createdToFilter,
-        page,
-        per_page: perPage,
-      })
+      const res = await tenantsService.list({ ...listParams, page, per_page: perPage })
       setTenants(res.data)
       setTotal(res.total)
       setTotalPages(res.total_pages)
@@ -423,40 +525,20 @@ export default function TenantsPage() {
     } finally {
       setLoading(false)
     }
-  }, [search, statusFilter, regionFilter, provinciaFilter, createdFromFilter, createdToFilter, page, perPage])
+  }, [listParams, page, perPage])
 
   useEffect(() => {
     setPage(1)
-  }, [search, statusFilter, regionFilter, provinciaFilter, createdFromFilter, createdToFilter, perPage])
+  }, [listParams, perPage])
 
   useEffect(() => {
     fetchTenants()
   }, [fetchTenants])
 
-  // Cargar suscripciones para tenants que tengan billing habilitado
-  useEffect(() => {
-    const loadSubscriptions = async () => {
-      const subs: Record<number, any> = {}
-      const promises = tenants
-        .filter(t => t.billing_enabled)
-        .map(async (t) => {
-          const sub = await subscriptionsService.getByTenant(t.id)
-          if (sub) {
-            subs[t.id] = sub
-          }
-        })
-      await Promise.all(promises)
-      setSubscriptionsByTenantId(subs)
-    }
-    if (tenants.length > 0) {
-      loadSubscriptions().catch(() => {})
-    }
-  }, [tenants])
-
   /**
    * Exporta TODAS las empresas que matchean los filtros activos (no solo la página visible):
-   * pagina el mismo endpoint con per_page=100 hasta agotar total_pages, y en paralelo resuelve
-   * la suscripción de cada una (para Ciclo y Fecha de activación) igual que hace la tabla.
+   * pagina el mismo endpoint con per_page=100 hasta agotar total_pages, en el mismo orden;
+   * cada fila ya trae su suscripción vigente.
    */
   const exportExcel = async () => {
     setExportingExcel(true)
@@ -466,16 +548,7 @@ export default function TenantsPage() {
       let p = 1
       // eslint-disable-next-line no-constant-condition
       while (true) {
-        const res = await tenantsService.list({
-          q: search,
-          status: statusFilter,
-          region_id: regionFilter,
-          provincia_id: provinciaFilter,
-          created_from: createdFromFilter,
-          created_to: createdToFilter,
-          page: p,
-          per_page: perPageExport,
-        })
+        const res = await tenantsService.list({ ...listParams, page: p, per_page: perPageExport })
         allTenants.push(...res.data)
         if (res.data.length === 0 || p >= res.total_pages) break
         p += 1
@@ -484,23 +557,29 @@ export default function TenantsPage() {
         toast.error('No hay empresas para exportar con estos filtros')
         return
       }
-      const subsMap: Record<number, SaasSubscription> = {}
-      await Promise.all(
-        allTenants
-          .filter(t => t.billing_enabled)
-          .map(async (t) => {
-            const sub = await subscriptionsService.getByTenant(t.id)
-            if (sub) subsMap[t.id] = sub
-          }),
-      )
       const columns: ExportColumn<Tenant>[] = [
         { key: 'name', label: 'Empresa' },
         { key: 'slug', label: 'Slug' },
         { key: 'rubro', label: 'Rubro', format: (v) => (v === 'gastronomico' ? 'Gastronómico' : 'General') },
         { key: 'email', label: 'Email' },
         { key: 'ruc', label: 'RUC' },
+        { key: 'phone', label: 'Celular' },
+        { key: 'address', label: 'Vendedor', format: (_v, row) => row.profile?.seller ?? '' },
+        { key: 'ubigeo', label: 'Canal', format: (_v, row) => row.profile?.channel ?? '' },
+        { key: 'root_domain', label: 'Contacto', format: (_v, row) => row.profile?.contact_name ?? '' },
+        { key: 'tenant_host', label: 'Celular de contacto', format: (_v, row) => row.profile?.contact_phone ?? '' },
+        { key: 'tenant_url', label: 'Inicio real', format: (_v, row) => row.profile?.start_date ?? '' },
+        { key: 'admin_email', label: 'Cómo entró', format: (_v, row) => (row.profile?.entry_type ? ENTRY_TYPE_LABELS[row.profile.entry_type] : '') },
+        { key: 'updated_at', label: 'Motivo de baja', format: (_v, row) => row.profile?.churn_reason ?? '' },
+        { key: 'region_id', label: 'Régimen', format: (_v, row) => (row.profile?.tax_regime ? TAX_REGIME_LABELS[row.profile.tax_regime] : '') },
+        { key: 'provincia_id', label: 'Certificado', format: (_v, row) => (row.profile?.certificate ? CERTIFICATE_LABELS[row.profile.certificate] : '') },
+        { key: 'distrito_id', label: 'Región selva', format: (_v, row) => (row.profile?.jungle_zone ? 'Sí' : '') },
+        { key: 'trial_ends_at', label: 'Capacitación', format: (_v, row) => TRAINING_LABELS[row.profile?.training_status ?? ''] },
+        { key: 'deleted_at', label: 'Fecha de capacitación', format: (_v, row) => row.profile?.training_at?.replace('T', ' ') ?? '' },
         { key: 'plan_name', label: 'Plan', format: (v, row) => (v as string) || row.plan || '' },
-        { key: 'id', label: 'Ciclo', format: (_v, row) => cycleLabelWithBonus(subsMap[row.id]?.billed_months, subsMap[row.id]?.bonus_months) },
+        { key: 'id', label: 'Ciclo', format: (_v, row) => cycleLabelWithBonus(row.subscription?.billed_months, row.subscription?.bonus_months) },
+        { key: 'db_name', label: 'Vencimiento', format: (_v, row) => (row.subscription ? formatDateOnly(row.subscription.end_date) : '') },
+        { key: 'billing_enabled', label: 'Suscripción', format: (_v, row) => row.subscription?.status_label ?? '' },
         { key: 'sunat_env_mode', label: 'Modo SUNAT', format: (v) => (isProduction(v as string) ? 'Producción' : 'Pruebas') },
         { key: 'status', label: 'Estado', format: (v) => statusLabel(v as string) },
         { key: 'created_at', label: 'Fecha de activación', format: (v) => formatDateOnly(v as string) },
@@ -703,6 +782,16 @@ export default function TenantsPage() {
       })
       toast.success('Empresa creada correctamente')
 
+      // Como el pago, la ficha va después del alta y su fallo no la deshace.
+      if (Object.values(createFicha).some((v) => v.trim())) {
+        try {
+          await tenantsService.saveProfile(tenant.id, createFicha)
+          fetchProfileOptions()
+        } catch {
+          toast.error('La empresa se creó, pero no se guardó vendedor/contacto: complétalo en su ficha')
+        }
+      }
+
       // El pago es opcional y va DESPUÉS del alta: si falla, la empresa ya quedó creada con su
       // cobro pendiente. Nunca debe impedir dar de alta al cliente.
       if (payNow) {
@@ -728,6 +817,7 @@ export default function TenantsPage() {
       setShowCreate(false)
       createForm.reset()
       resetPaymentFields()
+      setCreateFicha(EMPTY_CREATE_FICHA)
       setCreateUbigeo({ regionId: '', provinciaId: '', distritoId: '' })
       fetchTenants()
     } catch (err: unknown) {
@@ -1143,12 +1233,12 @@ export default function TenantsPage() {
 
       {/* Filters */}
       <Card>
-        <CardBody className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
+        <CardBody className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
+          <div className="relative flex-1 min-w-[220px]">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Buscar por nombre, email, RUC..."
+              placeholder="Buscar por nombre, email, RUC, celular..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -1162,6 +1252,7 @@ export default function TenantsPage() {
             >
               <option value="">Todos los estados</option>
               <option value="active">Activos</option>
+              <option value="suspended">Suspendidos</option>
               <option value="inactive">Inactivos</option>
             </select>
             <ChevronDown size={14} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
@@ -1224,6 +1315,83 @@ export default function TenantsPage() {
               </button>
             )}
           </div>
+          <select aria-label="Plan" value={planFilter} onChange={(e) => setPlanFilter(Number(e.target.value))} className={filterClass}>
+            <option value={0}>Todos los planes</option>
+            {saasPlans.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+          <select aria-label="Ciclo" value={cycleFilter} onChange={(e) => setCycleFilter(Number(e.target.value))} className={filterClass}>
+            <option value={0}>Todos los ciclos</option>
+            {CYCLE_OPTIONS.map((m) => (
+              <option key={m} value={m}>{cycleLabelWithBonus(m, 0)}</option>
+            ))}
+          </select>
+          <select aria-label="Rubro" value={rubroFilter} onChange={(e) => setRubroFilter(e.target.value)} className={filterClass}>
+            <option value="">Todos los rubros</option>
+            <option value="general">General</option>
+            <option value="gastronomico">Gastronómico</option>
+          </select>
+          <select aria-label="Modo SUNAT" value={envFilter} onChange={(e) => setEnvFilter(e.target.value as typeof envFilter)} className={filterClass}>
+            <option value="">Todo modo SUNAT</option>
+            <option value="production">Producción</option>
+            <option value="demo">Pruebas</option>
+          </select>
+          <select aria-label="Vendedor" value={sellerFilter} onChange={(e) => setSellerFilter(e.target.value)} className={filterClass}>
+            <option value="">Todos los vendedores</option>
+            {profileOptions.sellers.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <select aria-label="Canal" value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} className={filterClass}>
+            <option value="">Todos los canales</option>
+            {profileOptions.channels.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <select aria-label="Capacitación" value={trainingFilter} onChange={(e) => setTrainingFilter(e.target.value)} className={filterClass}>
+            <option value="">Toda capacitación</option>
+            <option value="pending">Capacitación pendiente</option>
+            <option value="scheduled">Programada</option>
+            <option value="done">Realizada</option>
+            <option value="no_show">No ingresó</option>
+          </select>
+          <div className="flex items-center gap-1.5">
+            <label className="text-xs text-slate-500 whitespace-nowrap" htmlFor="tenants-end-from">
+              Vence
+            </label>
+            <input id="tenants-end-from" type="date" value={endFromFilter} max={endToFilter || undefined}
+              onChange={(e) => setEndFromFilter(e.target.value)} className={filterClass} />
+            <span className="text-xs text-slate-400">a</span>
+            <input aria-label="Vence hasta" type="date" value={endToFilter} min={endFromFilter || undefined}
+              onChange={(e) => setEndToFilter(e.target.value)} className={filterClass} />
+          </div>
+          <button
+            type="button"
+            onClick={() => { setEndFromFilter(limaDay()); setEndToFilter(limaDay(7)); setSort('end_date'); setSortDir('asc') }}
+            className={`${filterClass} text-slate-600 hover:bg-slate-50`}
+          >
+            Vence en 7 días
+          </button>
+          <button
+            type="button"
+            onClick={() => { setEndFromFilter(''); setEndToFilter(limaDay(-1)); setSort('end_date'); setSortDir('desc') }}
+            className={`${filterClass} text-slate-600 hover:bg-slate-50`}
+          >
+            Vencidas
+          </button>
+          <label className="flex items-center gap-1.5 text-sm text-slate-600 whitespace-nowrap">
+            <input type="checkbox" checked={noPhoneFilter} onChange={(e) => setNoPhoneFilter(e.target.checked)} />
+            Sin celular
+          </label>
+          {(planFilter || cycleFilter || rubroFilter || envFilter || endFromFilter || endToFilter || noPhoneFilter || sellerFilter || channelFilter || trainingFilter) ? (
+            <button
+              type="button"
+              onClick={() => {
+                setPlanFilter(0); setCycleFilter(0); setRubroFilter(''); setEnvFilter('')
+                setEndFromFilter(''); setEndToFilter(''); setNoPhoneFilter(false); setSellerFilter(''); setChannelFilter(''); setTrainingFilter('')
+              }}
+              className="text-xs text-slate-400 hover:text-slate-600 underline"
+            >
+              Limpiar filtros
+            </button>
+          ) : null}
           <button
             onClick={fetchTenants}
             className="flex items-center gap-2 px-3 py-2 border border-slate-200 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors"
@@ -1265,58 +1433,86 @@ export default function TenantsPage() {
                 <table className="w-full text-sm">
               <thead className="bg-slate-50 border-y border-slate-100">
                 <tr>
-                  {['Empresa', 'Slug', 'Rubro', 'Email', 'RUC', 'Plan', 'Ciclo', 'Activación', 'Suscripción', 'Modo SUNAT', 'Facturador', 'Estado', 'Acciones'].map((h) => (
+                  {COLUMNS.map((col) => (
                     <th
-                      key={h}
-                      className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide"
+                      key={col.label}
+                      aria-sort={col.sort === sort ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
+                      className={`text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide ${
+                        col.label === 'Empresa' ? 'sticky left-0 z-10 bg-slate-50' : col.label === 'Acciones' ? 'sticky right-0 bg-slate-50' : ''
+                      }`}
                     >
-                      {h}
+                      {col.sort ? (
+                        <button
+                          type="button"
+                          onClick={() => sortBy(col.sort!)}
+                          className="inline-flex items-center gap-1 uppercase tracking-wide hover:text-slate-800"
+                        >
+                          {col.label}
+                          {col.sort !== sort ? (
+                            <ArrowUpDown size={12} className="text-slate-300" />
+                          ) : sortDir === 'asc' ? (
+                            <ArrowUp size={12} />
+                          ) : (
+                            <ArrowDown size={12} />
+                          )}
+                        </button>
+                      ) : (
+                        col.label
+                      )}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {tenants.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="px-4 py-3">
+                  <tr key={t.id} className="group hover:bg-slate-50 transition-colors">
+                    <td className="px-4 py-3 sticky left-0 z-10 bg-white group-hover:bg-slate-50">
                       <div className="flex items-center gap-2">
                         <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-sm flex-shrink-0">
                           {t.name.charAt(0).toUpperCase()}
                         </div>
-                        <span className="font-medium text-slate-800">{t.name}</span>
+                        <div>
+                          <div className="font-medium text-slate-800">{t.name}</div>
+                          <a
+                            href={resolveTenantUrl(t)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono text-xs text-blue-600 hover:text-blue-800 hover:underline"
+                            title={resolveTenantUrl(t)}
+                          >
+                            {t.slug}
+                          </a>
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <a
-                        href={resolveTenantUrl(t)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-mono text-xs text-blue-600 hover:text-blue-800 hover:underline"
-                        title={resolveTenantUrl(t)}
-                      >
-                        {t.slug}
-                      </a>
+                      <ExpiryCell sub={t.subscription} />
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={t.rubro === 'gastronomico' ? 'blue' : 'gray'}>
                         {t.rubro === 'gastronomico' ? 'Gastronómico' : 'General'}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-slate-600">{t.email}</td>
+                    <td className="px-4 py-3 text-slate-600">
+                      <div>{t.email}</div>
+                      {t.phone && <div className="text-xs text-slate-400 whitespace-nowrap">{t.phone}</div>}
+                    </td>
                     <td className="px-4 py-3 text-slate-600">{t.ruc || '—'}</td>
+                    <td className="px-4 py-3 text-slate-600">{t.profile?.seller || '—'}</td>
+                    <td className="px-4 py-3 text-slate-600">{t.profile?.channel || '—'}</td>
                     <td className="px-4 py-3">
                       {/* plan_name viene resuelto de la suscripción vigente; t.plan es el
                           texto suelto y solo sirve de respaldo. */}
                       <Badge variant="blue">{t.plan_name || t.plan}</Badge>
                     </td>
                     <td className="px-4 py-3 text-slate-600">
-                      {cycleLabelWithBonus(subscriptionsByTenantId[t.id]?.billed_months, subscriptionsByTenantId[t.id]?.bonus_months)}
+                      {cycleLabelWithBonus(t.subscription?.billed_months, t.subscription?.bonus_months)}
                     </td>
                     <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
                       {formatDateOnly(t.created_at)}
                     </td>
                     <td className="px-4 py-3">
-                      <SubscriptionStatusCell sub={subscriptionsByTenantId[t.id]} />
+                      <SubscriptionStatusCell sub={t.subscription} />
                     </td>
                     <td className="px-4 py-3">
                       <SunatEnvCell tenant={t} onUpdated={() => fetchTenants()} />
@@ -1348,9 +1544,15 @@ export default function TenantsPage() {
                     <td className="px-4 py-3">
                       <Badge variant={statusVariant(t.status)}>{statusLabel(t.status)}</Badge>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 sticky right-0 bg-white group-hover:bg-slate-50">
                       <ActionMenu
                         items={[
+                          {
+                            key: 'profile',
+                            label: 'Ficha y seguimiento',
+                            icon: <NotebookPen size={15} className="text-teal-600" />,
+                            onClick: () => setProfileTenant(t),
+                          },
                           {
                             key: 'edit',
                             label: 'Editar',
@@ -1412,10 +1614,25 @@ export default function TenantsPage() {
         )}
       </Card>
 
+      {profileTenant && (
+        <TenantProfileModal
+          key={profileTenant.id}
+          tenant={profileTenant}
+          options={profileOptions}
+          onClose={() => setProfileTenant(null)}
+          onSaved={() => { fetchProfileOptions(); fetchTenants() }}
+        />
+      )}
+
       {/* ── Modal: Create ─────────────────────────────────── */}
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Nueva empresa" maxWidth="max-w-2xl">
-        <form onSubmit={createForm.handleSubmit(onCreateSubmit)} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Nueva empresa" maxWidth="max-w-6xl">
+        {/* Etiquetas y campos con el mismo tamaño en las tres columnas (incluido el ubigeo). */}
+        <form
+          onSubmit={createForm.handleSubmit(onCreateSubmit)}
+          className="-mx-6 -my-4 bg-slate-50 [&_label]:text-xs [&_label]:font-medium [&_label]:text-slate-600 [&_select]:h-[38px] [&_input:not([type=checkbox]):not([type=file])]:h-[38px]"
+        >
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 p-3">
+            <CreateSection icon={<Building2 size={16} />} title="Empresa">
             <FormField label="RUC" error={createForm.formState.errors.ruc?.message}>
               <div className="flex border border-slate-200 rounded-lg overflow-hidden bg-white focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-500">
                 <input
@@ -1438,6 +1655,242 @@ export default function TenantsPage() {
             <FormField label="Nombre *" error={createForm.formState.errors.name?.message}>
               <input {...createForm.register('name')} placeholder="Mi Empresa S.A.C." className={inputClass} />
             </FormField>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField label="Email *" error={createForm.formState.errors.email?.message}>
+              <input {...createForm.register('email')} type="email" placeholder="empresa@email.com" className={inputClass} />
+            </FormField>
+            <FormField label="Teléfono" error={createForm.formState.errors.phone?.message}>
+              <input {...createForm.register('phone')} placeholder="+51 999 000 000" className={inputClass} />
+            </FormField>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField label="Rubro *" error={createForm.formState.errors.rubro?.message}>
+              <select {...createForm.register('rubro')} className={inputClass}>
+                <option value="general">General</option>
+                <option value="gastronomico">Gastronómico</option>
+              </select>
+              {createRubroValue === 'gastronomico' && (
+                <p className="text-xs text-slate-500 mt-1">Activa restaurante, mesas y delivery.</p>
+              )}
+            </FormField>
+            <FormField label="Régimen *" error={createForm.formState.errors.taxpayer_regime?.message}>
+              <select {...createForm.register('taxpayer_regime')} className={inputClass}>
+                <option value="general">General / MYPE</option>
+                <option value="nrus">Nuevo RUS</option>
+              </select>
+              {createForm.watch('taxpayer_regime') === 'nrus' && (
+                <p className="text-xs text-amber-600 mt-1">Solo boletas y notas de venta.</p>
+              )}
+            </FormField>
+              </div>
+              <UbigeoSelects
+                regionId={createUbigeo.regionId}
+                provinciaId={createUbigeo.provinciaId}
+                distritoId={createUbigeo.distritoId}
+                onChange={(regionId, provinciaId, distritoId) => setCreateUbigeo({ regionId, provinciaId, distritoId })}
+                selectClassName={inputClass}
+                className="grid grid-cols-2 gap-2 [&>div:last-child]:col-span-2"
+              />
+            <FormField label="Dirección *" error={createForm.formState.errors.address?.message}>
+              <input {...createForm.register('address')} placeholder="Calle, nro, ref." className={inputClass} />
+            </FormField>
+            </CreateSection>
+
+            <CreateSection icon={<CreditCard size={16} />} title="Plan y cobro">
+            <FormField label="Plan *" error={createForm.formState.errors.plan?.message}>
+              <select {...createForm.register('plan')} className={inputClass}>
+                <option value="">Seleccione un plan…</option>
+                {saasPlans.map(p => (
+                  <option key={p.id} value={p.name.toLowerCase()}>
+                    {p.name} — S/ {p.price.toFixed(2)} / {p.billing_cycle === 'yearly' ? 'año' : p.billing_cycle === 'lifetime' ? 'vitalicio' : 'mes'}
+                  </option>
+                ))}
+              </select>
+              {saasPlans.length === 0 && (
+                <p className="text-xs text-amber-600 mt-1">
+                  No hay planes activos: crea uno en Planes.
+                </p>
+              )}
+              {createPlanPreview.matched && (createPlanPreview.matched.is_unlimited_documents || createPlanPreview.matched.monthly_documents_limit) ? (
+                <p className="text-xs text-slate-500 mt-1">
+                  {createPlanPreview.matched.is_unlimited_documents
+                    ? 'Documentos ilimitados'
+                    : `${createPlanPreview.matched.monthly_documents_limit} docs/mes`}
+                </p>
+              ) : null}
+            </FormField>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField label="Duración" error={createForm.formState.errors.subscription_months?.message}>
+              <select {...createForm.register('subscription_months', { valueAsNumber: true })} className={inputClass}>
+                {[1, 3, 6, 12].map(m => {
+                  const plan = saasPlans.find(p => p.name.toLowerCase() === (createPlanValue ?? '').toLowerCase())
+                  const cycle = plan?.cycles.find(c => c.months === m && c.enabled)
+                  const discountLabel = cycle
+                    ? cycle.discount_type === 'percent'
+                      ? ` — ${cycle.discount_value}% dto.`
+                      : cycle.discount_value > 0
+                        ? ` — S/ ${cycle.discount_value.toFixed(2)} dto.`
+                        : ''
+                    : ''
+                  return (
+                    <option key={m} value={m}>
+                      {m === 1 ? '1 mes' : `${m} meses`}
+                      {discountLabel}
+                    </option>
+                  )
+                })}
+              </select>
+            </FormField>
+            <FormField
+              label="Inicio (vacío = hoy)"
+              error={createForm.formState.errors.start_date?.message}
+            >
+              <input
+                type="date"
+                min={new Date().toISOString().slice(0, 10)}
+                {...createForm.register('start_date')}
+                className={inputClass}
+              />
+            </FormField>
+              </div>
+            {Number(createMonths) === 12 && (
+              <FormField label="Meses de cortesía" error={createForm.formState.errors.subscription_bonus_months?.message}>
+                <select {...createForm.register('subscription_bonus_months', { valueAsNumber: true })} className={inputClass}>
+                  <option value={0}>Sin meses de cortesía</option>
+                  {[1, 2, 3, 4, 5, 6].map(m => (
+                    <option key={m} value={m}>
+                      +{m} {m === 1 ? 'mes' : 'meses'} gratis
+                    </option>
+                  ))}
+                </select>
+                {createBonus > 0 && <p className="text-xs text-slate-500 mt-1">Vigencia total: {12 + createBonus} meses.</p>}
+              </FormField>
+            )}
+              <div
+                className={`rounded-xl border px-4 py-3 text-sm ${
+                  createChargePreview.discount > 0 ? 'border-emerald-200 bg-emerald-50' : 'border-blue-100 bg-blue-50'
+                }`}
+              >
+                <p className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">{payNow ? 'Total a cobrar' : 'Total (queda pendiente)'}</span>
+                  <strong className="text-2xl font-bold text-slate-800 tabular-nums">S/ {createChargePreview.net.toFixed(2)}</strong>
+                </p>
+                {createChargePreview.discount > 0 && (
+                  <p className="text-xs text-emerald-700">
+                    S/ {createChargePreview.gross.toFixed(2)} − S/ {createChargePreview.discount.toFixed(2)} de descuento del plan
+                  </p>
+                )}
+                <p className="text-xs text-slate-500">
+                  Vigencia: {createDatesPreview.startLabel} → {createDatesPreview.endLabel}
+                </p>
+              </div>
+            {/* Cobro en el mismo paso. Opcional a propósito: el alta no depende de esto. */}
+            <div className="rounded-lg border border-slate-200 p-3 space-y-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" className="shrink-0" checked={payNow} onChange={e => setPayNow(e.target.checked)} />
+                <span className="text-sm font-medium text-slate-700">Registrar el pago ahora</span>
+              </label>
+
+              {payNow && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">Monto (S/) *</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        className={inputClass}
+                        value={payAmount}
+                        onChange={e => setPayAmount(parseFloat(e.target.value) || 0)}
+                      />
+                      {createChargePreview.net > 0 &&
+                        Math.abs(payAmount - createChargePreview.net) > 0.009 && (
+                          <p className="text-[11px] text-amber-700 mt-1">
+                            Mínimo S/ {createChargePreview.net.toFixed(2)}.
+                          </p>
+                        )}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">Método</label>
+                      <select
+                        className={inputClass}
+                        value={payMethod}
+                        onChange={e => setPayMethod(e.target.value)}
+                        disabled={paymentMethods.length === 0}
+                      >
+                        {paymentMethods.length === 0 ? (
+                          <option value="">Sin métodos configurados</option>
+                        ) : (
+                          paymentMethods.map(m => (
+                            <option key={m.key} value={m.key}>
+                              {m.label}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                      {paymentMethods.length === 0 && (
+                        <p className="text-[11px] text-amber-700 mt-1">
+                          Configura los métodos en Configuración.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Referencia (opcional)
+                      </label>
+                      <input
+                        className={inputClass}
+                        placeholder="N.° de operación"
+                        value={payReference}
+                        onChange={e => setPayReference(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Voucher (opcional)
+                      </label>
+                      <div
+                        onClick={() => payReceiptRef.current?.click()}
+                        className="border-2 border-dashed border-slate-200 rounded-lg p-3 text-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30 transition-colors"
+                      >
+                        <input
+                          ref={payReceiptRef}
+                          type="file"
+                          accept=".jpg,.jpeg,.png,.pdf,.webp"
+                          className="hidden"
+                          onChange={e => setPayReceipt(e.target.files?.[0] ?? null)}
+                        />
+                        {payReceipt ? (
+                          <div className="flex items-center justify-center gap-2 text-indigo-600 text-xs font-medium">
+                            <Upload size={13} /> {payReceipt.name}
+                          </div>
+                        ) : (
+                          <div className="text-slate-500 text-xs flex items-center justify-center gap-1.5">
+                            <Upload size={13} /> Subir voucher
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-slate-400">Luego adjunta la boleta o factura desde <strong>Pagos</strong>.</p>
+                </div>
+              )}
+            </div>
+              {createPlanPreview.modules.length > 0 && (
+                <p className="text-xs leading-relaxed text-slate-500">
+                  <span className="font-medium text-slate-600">Incluye: </span>
+                  {createPlanPreview.modules.map(m => m.name).join(' · ')}
+                </p>
+              )}
+              {createPlanPreview.matched && createPlanPreview.modules.length === 0 && (
+                <p className="text-xs text-amber-600">El plan no tiene módulos asignados.</p>
+              )}
+            </CreateSection>
+
+            <CreateSection icon={<KeyRound size={16} />} title="Acceso al sistema">
             <FormField
               label="Subdominio *"
               error={createForm.formState.errors.slug?.message}
@@ -1462,331 +1915,47 @@ export default function TenantsPage() {
                   .{getRootDomain()}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Se guardará el slug <span className="font-mono text-blue-600">{createForm.watch('slug') || 'subdominio'}</span>
-                {' '}y el cliente accederá a:{' '}
-                <span className="font-mono text-blue-600">{getTenantHost(createForm.watch('slug') ?? '')}</span>
-              </p>
             </FormField>
-            <FormField label="Email *" error={createForm.formState.errors.email?.message}>
-              <input {...createForm.register('email')} type="email" placeholder="empresa@email.com" className={inputClass} />
-            </FormField>
-            <FormField label="Teléfono" error={createForm.formState.errors.phone?.message}>
-              <input {...createForm.register('phone')} placeholder="+51 999 000 000" className={inputClass} />
-            </FormField>
-            <FormField label="Plan *" error={createForm.formState.errors.plan?.message}>
-              <select {...createForm.register('plan')} className={inputClass}>
-                <option value="">Seleccione un plan…</option>
-                {saasPlans.map(p => (
-                  <option key={p.id} value={p.name.toLowerCase()}>
-                    {p.name} — S/ {p.price.toFixed(2)} / {p.billing_cycle === 'yearly' ? 'año' : p.billing_cycle === 'lifetime' ? 'vitalicio' : 'mes'}
-                  </option>
-                ))}
-              </select>
-              {saasPlans.length === 0 && (
-                <p className="text-xs text-amber-600 mt-1">
-                  No hay planes activos. Crea uno en la sección Planes antes de dar de alta empresas.
-                </p>
-              )}
-              {createPlanPreview.matched && (
-                <p className="text-xs text-slate-500 mt-1">
-                  {createPlanPreview.matched.description || 'Plan del catálogo SaaS'}
-                  {createPlanPreview.matched.is_unlimited_documents
-                    ? ' · Documentos ilimitados'
-                    : createPlanPreview.matched.monthly_documents_limit
-                      ? ` · ${createPlanPreview.matched.monthly_documents_limit} docs/mes`
-                      : ''}
-                </p>
-              )}
-            </FormField>
-            <FormField label="Rubro *" error={createForm.formState.errors.rubro?.message}>
-              <select {...createForm.register('rubro')} className={inputClass}>
-                <option value="general">General (bodegas, comercio, etc.)</option>
-                <option value="gastronomico">Gastronómico (restaurantes, bares, cafeterías)</option>
-              </select>
-              <p className="text-xs text-slate-500 mt-1">
-                Gastronómico activa el módulo restaurante y crea piso, 10 mesas y empresas de delivery por defecto.
-              </p>
-            </FormField>
-            <FormField label="Régimen tributario *" error={createForm.formState.errors.taxpayer_regime?.message}>
-              <select {...createForm.register('taxpayer_regime')} className={inputClass}>
-                <option value="general">Régimen General / MYPE (emite Facturas y Boletas)</option>
-                <option value="nrus">Nuevo RUS (solo Boletas — no emite Facturas)</option>
-              </select>
-              <p className="text-xs text-slate-500 mt-1">
-                Nuevo RUS: la empresa solo podrá emitir Boletas y Notas de Venta; las Facturas quedan bloqueadas.
-              </p>
-            </FormField>
-            <FormField label="Duración suscripción (meses)" error={createForm.formState.errors.subscription_months?.message}>
-              {/* Los mismos 4 ciclos fijos del autoservicio del tenant (1/3/6/12 meses) — son
-                  los únicos que pueden traer descuento configurado en el plan (ver Planes), así
-                  que fuera de estos cuatro no hay nada que aplicar. */}
-              <select {...createForm.register('subscription_months', { valueAsNumber: true })} className={inputClass}>
-                {[1, 3, 6, 12].map(m => {
-                  const plan = saasPlans.find(p => p.name.toLowerCase() === (createPlanValue ?? '').toLowerCase())
-                  const cycle = plan?.cycles.find(c => c.months === m && c.enabled)
-                  const discountLabel = cycle
-                    ? cycle.discount_type === 'percent'
-                      ? ` — ${cycle.discount_value}% dto.`
-                      : cycle.discount_value > 0
-                        ? ` — S/ ${cycle.discount_value.toFixed(2)} dto.`
-                        : ''
-                    : ''
-                  return (
-                    <option key={m} value={m}>
-                      {m === 1 ? '1 mes' : `${m} meses`}
-                      {discountLabel}
-                    </option>
-                  )
-                })}
-              </select>
-              <p className="text-xs text-slate-500 mt-1">
-                Se creará la suscripción con el plan elegido y se emitirá su cobro por ese período.
-              </p>
-            </FormField>
-            {Number(createMonths) === 12 && (
-              <FormField label="Meses adicionales de cortesía (gratis)" error={createForm.formState.errors.subscription_bonus_months?.message}>
-                <select {...createForm.register('subscription_bonus_months', { valueAsNumber: true })} className={inputClass}>
-                  <option value={0}>Sin meses de cortesía</option>
-                  {[1, 2, 3, 4, 5, 6].map(m => (
-                    <option key={m} value={m}>
-                      +{m} {m === 1 ? 'mes' : 'meses'} gratis
-                    </option>
-                  ))}
-                </select>
-                <p className="text-xs text-slate-500 mt-1">
-                  {createBonus > 0
-                    ? `Se cobran 12 meses; la vigencia será de ${12 + createBonus} meses (${createBonus} sin costo, con su cuota de comprobantes).`
-                    : 'Opcional. Los meses de cortesía se suman a la vigencia sin cobrarse.'}
-                </p>
-              </FormField>
-            )}
-            <FormField
-              label="Fecha de inicio de la suscripción (opcional)"
-              error={createForm.formState.errors.start_date?.message}
-            >
-              <input
-                type="date"
-                min={new Date().toISOString().slice(0, 10)}
-                {...createForm.register('start_date')}
-                className={inputClass}
-              />
-              <p className="text-xs text-slate-500 mt-1">
-                Vacío = arranca hoy. Útil si la empresa se registra hoy pero recién va a operar/pagar
-                más adelante. Vigencia: <strong>{createDatesPreview.startLabel}</strong> →{' '}
-                <strong>{createDatesPreview.endLabel}</strong>
-              </p>
-            </FormField>
-            {/* El descuento ya no se escribe a mano: sale del ciclo que el plan tiene
-                configurado para la duración elegida (mismos 4 ciclos fijos — 1/3/6/12 meses —
-                del autoservicio del tenant). Se edita desde Planes, no acá. */}
-            <FormField label="Descuento (según el plan)">
-              <div
-                className={`rounded-lg border px-3 py-2.5 text-sm ${
-                  createChargePreview.hasConfiguredCycle
-                    ? 'border-emerald-200 bg-emerald-50/60'
-                    : 'border-slate-200 bg-slate-50'
-                }`}
-              >
-                {createChargePreview.hasConfiguredCycle ? (
-                  <p className="text-emerald-800">
-                    {createChargePreview.discountType === 'percent'
-                      ? `${createChargePreview.discountValue}% de descuento`
-                      : `S/ ${createChargePreview.discountValue.toFixed(2)} de descuento`}{' '}
-                    configurado en el plan para {Number(createMonths) || 1} mes(es).
-                  </p>
-                ) : (
-                  <p className="text-slate-500">
-                    El plan no tiene un descuento configurado para {Number(createMonths) || 1} mes(es) — se
-                    cobra el precio pleno.
-                  </p>
-                )}
-                {createChargePreview.gross > 0 && (
-                  <p className="text-xs mt-1.5">
-                    Cobro: S/ {createChargePreview.gross.toFixed(2)}
-                    {createChargePreview.discount > 0
-                      ? ` − S/ ${createChargePreview.discount.toFixed(2)} = `
-                      : ' = '}
-                    <strong>S/ {createChargePreview.net.toFixed(2)}</strong>
-                    {!payNow && <span className="text-slate-400"> · queda pendiente de pago</span>}
-                  </p>
-                )}
-              </div>
-            </FormField>
-
-            {/* Cobro en el mismo paso. Opcional a propósito: el alta no depende de esto. */}
-            <div className="sm:col-span-2 rounded-lg border border-slate-200 p-3 space-y-3">
-              <label className="flex items-start gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="mt-0.5 shrink-0"
-                  checked={payNow}
-                  onChange={e => setPayNow(e.target.checked)}
-                />
-                <span>
-                  <span className="text-sm font-medium text-slate-700">Registrar el pago ahora</span>
-                  <span className="block text-xs text-slate-500">
-                    Opcional. Si ya te pagó, la empresa nace al día; si no, deja esto sin marcar y el
-                    cobro sigue pendiente.
-                  </span>
-                </span>
-              </label>
-
-              {payNow && (
-                <div className="space-y-3 pl-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">Monto (S/) *</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min={0}
-                        className={inputClass}
-                        value={payAmount}
-                        onChange={e => setPayAmount(parseFloat(e.target.value) || 0)}
-                      />
-                      {createChargePreview.net > 0 &&
-                        Math.abs(payAmount - createChargePreview.net) > 0.009 && (
-                          <p className="text-[11px] text-amber-700 mt-1">
-                            El cobro es S/ {createChargePreview.net.toFixed(2)}. Un monto menor será
-                            rechazado.
-                          </p>
-                        )}
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">Método</label>
-                      <select
-                        className={inputClass}
-                        value={payMethod}
-                        onChange={e => setPayMethod(e.target.value)}
-                        disabled={paymentMethods.length === 0}
-                      >
-                        {paymentMethods.length === 0 ? (
-                          <option value="">Sin métodos configurados</option>
-                        ) : (
-                          paymentMethods.map(m => (
-                            <option key={m.key} value={m.key}>
-                              {m.label}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                      {paymentMethods.length === 0 && (
-                        <p className="text-[11px] text-amber-700 mt-1">
-                          No hay métodos de pago habilitados — configúralos en Configuración SaaS.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">
-                        Referencia (opcional)
-                      </label>
-                      <input
-                        className={inputClass}
-                        placeholder="N.° de operación"
-                        value={payReference}
-                        onChange={e => setPayReference(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 mb-1">
-                        Comprobante del pago (opcional)
-                      </label>
-                      <div
-                        onClick={() => payReceiptRef.current?.click()}
-                        className="border-2 border-dashed border-slate-200 rounded-lg p-3 text-center cursor-pointer hover:border-indigo-400 hover:bg-indigo-50/30 transition-colors"
-                      >
-                        <input
-                          ref={payReceiptRef}
-                          type="file"
-                          accept=".jpg,.jpeg,.png,.pdf,.webp"
-                          className="hidden"
-                          onChange={e => setPayReceipt(e.target.files?.[0] ?? null)}
-                        />
-                        {payReceipt ? (
-                          <div className="flex items-center justify-center gap-2 text-indigo-600 text-xs font-medium">
-                            <Upload size={13} /> {payReceipt.name}
-                          </div>
-                        ) : (
-                          <div className="text-slate-500 text-xs flex items-center justify-center gap-1.5">
-                            <Upload size={13} /> Clic para subir el voucher/captura del pago
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  {/* El comprobante de acá es lo que el tenant/admin presenta como prueba de
-                      pago (voucher, captura de yape, etc.) — la boleta/factura en PDF que se
-                      le ENTREGA al tenant por este pago se adjunta después, desde el listado
-                      de Pagos («Adjuntar comprobante» sobre el pago ya aprobado). */}
-                  <p className="text-[11px] text-slate-400">
-                    Después de crear la empresa, no olvides adjuntar la boleta/factura en PDF
-                    para el tenant desde <strong>Pagos</strong>.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
-            <p className="text-xs font-semibold text-slate-600 uppercase tracking-wide">
-              Módulos que se habilitarán al crear
-            </p>
-            {createPlanPreview.modules.length === 0 ? (
-              <p className="text-sm text-slate-500">
-                El plan seleccionado no tiene módulos asignados en el catálogo. Revise la configuración en Planes SaaS.
-                {createRubroValue === 'gastronomico' && (
-                  <span className="block mt-1 text-emerald-700">
-                    Rubro gastronómico: se activará igual el módulo <strong>Restaurante</strong>.
-                  </span>
-                )}
-              </p>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {createPlanPreview.modules.map(m => (
-                    <span
-                      key={m.key}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700"
-                    >
-                      <span>{moduleEmoji(m.key)}</span>
-                      {m.name}
-                    </span>
-                  ))}
-                </div>
-                {createPlanPreview.restaurantExtra && (
-                  <p className="text-xs text-emerald-700">
-                    Incluye <strong>Restaurante</strong> por rubro gastronómico (además del plan).
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mt-2">Ubicación *</p>
-          <UbigeoSelects
-            regionId={createUbigeo.regionId}
-            provinciaId={createUbigeo.provinciaId}
-            distritoId={createUbigeo.distritoId}
-            onChange={(regionId, provinciaId, distritoId) => setCreateUbigeo({ regionId, provinciaId, distritoId })}
-            selectClassName={inputClass}
-          />
-          <FormField label="Dirección *" error={createForm.formState.errors.address?.message}>
-            <input {...createForm.register('address')} placeholder="Calle, nro, ref." className={inputClass} />
-          </FormField>
-          <hr className="border-slate-100" />
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Credenciales del administrador</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormField label="Email admin *" error={createForm.formState.errors.admin_email?.message}>
               <input {...createForm.register('admin_email')} type="email" placeholder="admin@miempresa.com" className={inputClass} />
             </FormField>
             <FormField label="Contraseña *" error={createForm.formState.errors.admin_password?.message}>
               <input {...createForm.register('admin_password')} type="password" placeholder="••••••••" className={inputClass} />
             </FormField>
+              {hasPermission('empresas.update') && (
+                <>
+                  <SectionTitle icon={<Users size={16} />} title="Datos comerciales" hint="Opcional" />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {([
+                      { key: 'seller', label: 'Vendedor', max: 80, list: 'create-sellers' },
+                      { key: 'channel', label: 'Canal', max: 40, list: 'create-channels' },
+                      { key: 'contact_name', label: 'Contacto', max: 120 },
+                      { key: 'contact_phone', label: 'Celular de contacto', max: 30 },
+                    ] as const).map((f) => (
+                      <FormField key={f.key} label={f.label}>
+                        <input
+                          aria-label={f.label}
+                          className={inputClass}
+                          maxLength={f.max}
+                          list={'list' in f ? f.list : undefined}
+                          value={createFicha[f.key]}
+                          onChange={(e) => setCreateFicha((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                        />
+                      </FormField>
+                    ))}
+                  </div>
+                  <datalist id="create-sellers">
+                    {profileOptions.sellers.map((v) => <option key={v} value={v} />)}
+                  </datalist>
+                  <datalist id="create-channels">
+                    {[...new Set([...DEFAULT_CHANNELS, ...profileOptions.channels])].map((v) => <option key={v} value={v} />)}
+                  </datalist>
+                </>
+              )}
+            </CreateSection>
           </div>
-          <div className="flex justify-end gap-3 pt-2">
+
+          <div className="sticky -bottom-4 flex justify-end gap-3 border-t border-slate-200 bg-white px-6 py-3">
             <button type="button" onClick={() => setShowCreate(false)} className={btnSecondary}>Cancelar</button>
             <button type="submit" disabled={createForm.formState.isSubmitting} className={btnPrimary}>
               {createForm.formState.isSubmitting ? 'Creando...' : 'Crear empresa'}
@@ -2594,6 +2763,26 @@ export default function TenantsPage() {
 }
 
 /* ─── sub-components ─────────────────────────────────── */
+function SectionTitle({ icon, title, hint }: { icon: React.ReactNode; title: string; hint?: string }) {
+  return (
+    <h3 className="flex items-center gap-2 border-b border-slate-100 pb-2 text-sm font-semibold text-slate-800">
+      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600">{icon}</span>
+      {title}
+      {hint && <span className="ml-auto text-xs font-normal text-slate-400">{hint}</span>}
+    </h3>
+  )
+}
+
+/** Tarjeta de una sección del alta de empresa. */
+function CreateSection({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2.5 rounded-xl border border-slate-200 bg-white px-4 py-3">
+      <SectionTitle icon={icon} title={title} />
+      {children}
+    </section>
+  )
+}
+
 function FormField({
   label,
   error,

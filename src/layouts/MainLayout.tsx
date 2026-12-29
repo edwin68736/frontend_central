@@ -25,6 +25,9 @@ import {
   Boxes,
   Download,
   Megaphone,
+  CalendarClock,
+  ClipboardCheck,
+  BarChart3,
 } from 'lucide-react'
 
 // Cada item declara el permiso que lo habilita (Fase 9 §4) — el sidebar se filtra con
@@ -34,6 +37,9 @@ import {
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: 'dashboard.view' },
   { to: '/tenants', label: 'Empresas', icon: Building2, permission: 'empresas.view' },
+  { to: '/vencimientos', label: 'Vencimientos', icon: CalendarClock, permission: 'empresas.view' },
+  { to: '/altas', label: 'Altas', icon: ClipboardCheck, permission: 'empresas.view' },
+  { to: '/reportes', label: 'Reportes', icon: BarChart3, permission: 'empresas.view' },
   { to: '/fleet-migrations', label: 'Migraciones', icon: GitBranch, permission: 'migraciones.view' },
   { to: '/fiscal', label: 'Documentos fiscales', icon: FileStack, permission: 'fiscal.view' },
   { to: '/fiscal-operations', label: 'Operaciones fiscales', icon: Activity, permission: 'fiscal.view' },

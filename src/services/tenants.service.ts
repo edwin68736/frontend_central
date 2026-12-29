@@ -1,5 +1,68 @@
 import { api } from './api'
+import type { SaasSubscription } from './subscriptions.service'
 import type { PaginatedResponse } from './pagination'
+
+export interface TenantProfileInput {
+  seller: string
+  channel: string
+  contact_name: string
+  contact_phone: string
+  /** AAAA-MM-DD */
+  start_date: string
+  /** '' | paid | free_1 | free_3 | free_6 */
+  entry_type: string
+  churn_date: string
+  churn_reason: string
+  form_received: boolean
+  deposit_received: boolean
+  whatsapp_group: boolean
+  printer_delivered: boolean
+  printer_model: string
+  /** '' (pendiente) | scheduled | done | no_show */
+  training_status: string
+  /** AAAA-MM-DDTHH:MM, hora de Lima. */
+  training_at: string
+  trainer: string
+  recording_sent: boolean
+  /** '' | nrus | rer | mype | general */
+  tax_regime: string
+  /** '' | demo | sunat | pse */
+  certificate: string
+  jungle_zone: boolean
+}
+
+export interface TenantNote {
+  id: number
+  note: string
+  next_contact: string
+  /** Vencimiento avisado (AAAA-MM-DD), si la nota es un aviso. */
+  notice_for: string
+  author_email: string
+  created_at: string
+}
+
+export interface TenantProfileOptions {
+  sellers: string[]
+  channels: string[]
+}
+
+export interface ReportCount {
+  /** '' = sin dato */
+  label: string
+  count: number
+}
+
+export interface TenantReport {
+  total_new: number
+  total_churn: number
+  months: { month: string; new: number; churn: number }[]
+  new_by_seller: ReportCount[]
+  new_by_channel: ReportCount[]
+  churn_reasons: ReportCount[]
+}
+
+/** Columnas que el servidor sabe ordenar (lista blanca del backend). */
+export type TenantSortKey = 'name' | 'ruc' | 'status' | 'created_at' | 'plan' | 'cycle' | 'end_date' | 'seller' | 'channel' | 'training'
 
 export interface TenantListParams {
   q?: string
@@ -13,6 +76,24 @@ export interface TenantListParams {
    */
   created_from?: string
   created_to?: string
+  /** Filtros sobre la suscripción vigente. */
+  plan_id?: number
+  billed_months?: number
+  end_from?: string
+  end_to?: string
+  rubro?: string
+  sunat_env?: 'production' | 'demo' | ''
+  /** '1' = solo empresas sin celular. */
+  no_phone?: '1' | ''
+  /** Filtros de la ficha comercial. */
+  seller?: string
+  channel?: string
+  /** Altas con algún paso pendiente. */
+  onboarding?: '' | 'any' | 'form' | 'training' | 'emission'
+  /** Estado de capacitación. */
+  training?: string
+  sort?: TenantSortKey
+  dir?: 'asc' | 'desc'
   page?: number
   per_page?: number
 }
@@ -45,6 +126,14 @@ export interface Tenant {
   admin_email: string
   sunat_env_mode?: string
   billing_enabled?: boolean
+  /** Suscripción vigente; solo viene en el listado. */
+  subscription?: SaasSubscription
+  /** Ficha comercial; solo viene en el listado y si ya se guardó. */
+  profile?: TenantProfileInput
+  /** Último aviso de vencimiento registrado; solo viene en el listado. */
+  last_notice?: TenantNote
+  /** La central registra al menos un comprobante electrónico; solo viene en el listado. */
+  has_emitted?: boolean
   created_at: string
   updated_at: string
 }
@@ -166,15 +255,11 @@ export interface SunatConfigResponse {
 
 export const tenantsService = {
   async list(params: TenantListParams = {}): Promise<PaginatedResponse<Tenant>> {
+    // Todo parámetro con valor viaja: los vacíos, 0 y undefined se omiten.
     const searchParams = new URLSearchParams()
-    if (params.q) searchParams.set('q', params.q)
-    if (params.status) searchParams.set('status', params.status)
-    if (params.region_id) searchParams.set('region_id', params.region_id)
-    if (params.provincia_id) searchParams.set('provincia_id', params.provincia_id)
-    if (params.created_from) searchParams.set('created_from', params.created_from)
-    if (params.created_to) searchParams.set('created_to', params.created_to)
-    if (params.page) searchParams.set('page', String(params.page))
-    if (params.per_page) searchParams.set('per_page', String(params.per_page))
+    for (const [key, value] of Object.entries(params)) {
+      if (value) searchParams.set(key, String(value))
+    }
     const { data } = await api.get<PaginatedResponse<Tenant>>(`/superadmin/tenants?${searchParams}`)
     return {
       data: data.data ?? [],
@@ -183,6 +268,31 @@ export const tenantsService = {
       total: data.total ?? 0,
       total_pages: data.total_pages ?? 0,
     }
+  },
+
+  async getReport(from: string, to: string): Promise<TenantReport> {
+    const { data } = await api.get<TenantReport>(`/superadmin/tenants/report?from=${from}&to=${to}`)
+    return data
+  },
+
+  async getProfileOptions(): Promise<TenantProfileOptions> {
+    const { data } = await api.get<TenantProfileOptions>('/superadmin/tenants/profile-options')
+    return { sellers: data.sellers ?? [], channels: data.channels ?? [] }
+  },
+
+  async getProfile(id: number): Promise<{ profile: TenantProfileInput; notes: TenantNote[] }> {
+    const { data } = await api.get<{ profile: TenantProfileInput; notes: TenantNote[] }>(`/superadmin/tenants/${id}/profile`)
+    return { profile: data.profile, notes: data.notes ?? [] }
+  },
+
+  /** Reemplaza la ficha completa: lo que no se envíe queda vacío (parcial solo en una empresa recién creada). */
+  async saveProfile(id: number, input: Partial<TenantProfileInput>): Promise<void> {
+    await api.put(`/superadmin/tenants/${id}/profile`, input)
+  },
+
+  async addNote(id: number, note: string, nextContact: string, noticeFor = ''): Promise<TenantNote> {
+    const { data } = await api.post<{ note: TenantNote }>(`/superadmin/tenants/${id}/notes`, { note, next_contact: nextContact, notice_for: noticeFor })
+    return data.note
   },
 
   async get(id: number): Promise<{ data: Tenant; modules: TenantModule[] }> {
