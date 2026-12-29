@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   Plus, Search, RefreshCw, Edit, Power, Layers, ChevronDown, Shield, SearchCheck, Trash2, AlertTriangle, LogIn, Loader2,
-  Upload, FileSpreadsheet, ArrowUp, ArrowDown, ArrowUpDown, NotebookPen, Building2, CreditCard, KeyRound, Users,
+  Upload, FileSpreadsheet, ArrowUp, ArrowDown, ArrowUpDown, NotebookPen, Building2, CreditCard, KeyRound, Users, Send, FileKey,
 } from 'lucide-react'
 import {
   tenantsService,
@@ -2248,44 +2248,53 @@ export default function TenantsPage() {
       <Modal
         open={!!sunatTenant}
         onClose={() => setSunatTenant(null)}
-        title={`Configuración Fiscal: ${sunatTenant?.tenant.name ?? ''}`}
-        maxWidth="max-w-lg"
+        title="Conexión con SUNAT"
+        maxWidth="max-w-5xl"
       >
         {loadingSunat ? (
           <div className="flex justify-center py-8">
             <Spinner size={28} />
           </div>
         ) : sunatTenant ? (
-          <div className="space-y-4">
-            <div className="bg-slate-50 rounded-lg px-3 py-2 text-xs text-slate-600 flex flex-wrap items-center gap-2 justify-between">
-              <span>
-                RUC: <span className="font-mono font-medium">{sunatTenant.config.ruc ?? '—'}</span>
-                {' · '}
-                {sunatTenant.config.business_name ?? '—'}
-              </span>
-              {sunatTenant.config.connection_status ? (
-                <Badge variant={sunatTenant.config.connection_status === 'connected' ? 'green' : 'yellow'}>
-                  {sunatTenant.config.connection_status}
-                </Badge>
-              ) : null}
-              {sunatForm.send_mode !== 'pse' ? (
-                <>
-                  {sunatTenant.config.sol_configured ? (
-                    <Badge variant="green">SOL OK</Badge>
-                  ) : (
-                    <Badge variant="yellow">SOL pendiente</Badge>
-                  )}
-                  {sunatTenant.config.certificate_configured ? (
-                    <Badge variant="green">Certificado OK</Badge>
-                  ) : (
-                    <Badge variant="yellow">Certificado pendiente</Badge>
-                  )}
-                  {sunatTenant.config.logo_configured ? (
-                    <Badge variant="green">Logo OK</Badge>
+          <div className="-mx-6 -my-4 bg-slate-50 [&_label]:text-xs [&_label]:font-medium [&_label]:text-slate-600 [&_select]:h-[38px] [&_input:not([type=radio]):not([type=file])]:h-[38px]">
+            <div className="space-y-3 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-800">{sunatTenant.tenant.name}</p>
+                  <p className="text-xs text-slate-500">
+                    RUC <span className="font-mono">{sunatTenant.config.ruc ?? '—'}</span>
+                    {sunatTenant.config.business_name && sunatTenant.config.business_name !== sunatTenant.tenant.name
+                      ? ` · ${sunatTenant.config.business_name}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {sunatTenant.config.connection_status ? (
+                    <Badge variant={sunatTenant.config.connection_status === 'connected' ? 'green' : 'yellow'}>
+                      {sunatTenant.config.connection_status === 'connected' ? 'Conectado' : sunatTenant.config.connection_status}
+                    </Badge>
                   ) : null}
-                </>
-              ) : null}
-            </div>
+                  {sunatForm.send_mode !== 'pse' ? (
+                    <>
+                      <Badge variant={sunatTenant.config.sol_configured ? 'green' : 'yellow'}>
+                        {sunatTenant.config.sol_configured ? 'SOL OK' : 'SOL pendiente'}
+                      </Badge>
+                      <Badge variant={sunatTenant.config.certificate_configured ? 'green' : 'yellow'}>
+                        {sunatTenant.config.certificate_configured ? 'Certificado OK' : 'Certificado pendiente'}
+                      </Badge>
+                      {sunatTenant.config.logo_configured ? <Badge variant="green">Logo OK</Badge> : null}
+                    </>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                <CreateSection icon={<Send size={16} />} title="Emisión">
+                  <Switch
+                    label="Facturación electrónica"
+                    checked={!!sunatForm.sunat_enabled}
+                    onToggle={() => setSunatForm((f) => ({ ...f, sunat_enabled: !f.sunat_enabled }))}
+                  />
             {(() => {
               const ruc = (sunatTenant.config.ruc || sunatTenant.tenant.ruc || '').trim()
               const entry = ruc ? facturadorByRuc[ruc] : undefined
@@ -2293,13 +2302,13 @@ export default function TenantsPage() {
               return (
                 <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2.5">
                   <div className="min-w-0 pr-3">
-                    <p className="text-sm font-medium text-slate-700">Habilitado en facturador (Lycet)</p>
+                    <p className="text-sm font-medium text-slate-700">Facturador (Lycet)</p>
                     <p className="text-xs text-slate-500">
                       {entry
                         ? enabled
-                          ? 'La empresa puede emitir a SUNAT/PSE.'
-                          : 'Deshabilitada: los envíos se rechazan como "Empresa fiscal deshabilitada". Habilítala para emitir.'
-                        : 'La empresa aún no está registrada en el facturador. Usa "Sincronizar con facturador".'}
+                          ? 'Puede emitir a SUNAT/PSE.'
+                          : 'Los envíos se rechazan. Habilítala para emitir.'
+                        : 'Aún no está registrada en el facturador.'}
                     </p>
                   </div>
                   {entry ? (
@@ -2320,24 +2329,6 @@ export default function TenantsPage() {
                 </div>
               )
             })()}
-            {(sunatTenant.config.certificate_file || sunatTenant.config.logo_file) && sunatForm.send_mode !== 'pse' ? (
-              <div className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded-lg px-3 py-2 space-y-1">
-                {sunatTenant.config.certificate_file ? (
-                  <p>
-                    Certificado registrado:{' '}
-                    <span className="font-mono text-slate-800">{sunatTenant.config.certificate_file}</span>
-                  </p>
-                ) : null}
-                {sunatTenant.config.logo_file ? (
-                  <p>
-                    Logo registrado:{' '}
-                    <span className="font-mono text-slate-800">{sunatTenant.config.logo_file}</span>
-                  </p>
-                ) : null}
-                <p className="text-slate-500">Suba un archivo nuevo solo si desea reemplazarlo.</p>
-              </div>
-            ) : null}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField label="Modo de emisión">
                 <select
                   value={sunatForm.send_mode ?? 'sunat_direct'}
@@ -2356,6 +2347,56 @@ export default function TenantsPage() {
                   <option value="pse">PSE</option>
                 </select>
               </FormField>
+              <FormField label="Ambiente SUNAT">
+                {normalizeSunatEnvMode(sunatTenant.config.sunat_env_mode) === 'production' ? (
+                  <div className={`${inputClass} bg-slate-50 text-emerald-700 font-medium`}>Producción (bloqueado)</div>
+                ) : (
+                  <select
+                    value={normalizeSunatEnvMode(sunatForm.sunat_env_mode)}
+                    onChange={(e) =>
+                      setSunatForm((f) => ({
+                        ...f,
+                        sunat_env_mode: e.target.value as 'demo' | 'production',
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    <option value="demo">Pruebas</option>
+                    <option value="production">Producción</option>
+                  </select>
+                )}
+              </FormField>
+                  <div className="grid grid-cols-2 gap-3">
+              <FormField label="Tasa IGV (%)">
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={sunatForm.tax_rate ?? 18}
+                  onChange={(e) => setSunatForm((f) => ({ ...f, tax_rate: Number(e.target.value) }))}
+                  className={inputClass}
+                />
+              </FormField>
+              <FormField label="Régimen IGV">
+                <select
+                  value={sunatForm.igv_regime ?? 'standard'}
+                  onChange={(e) => setSunatForm((f) => ({ ...f, igv_regime: e.target.value }))}
+                  className={inputClass}
+                >
+                  <option value="standard">General</option>
+                  <option value="simplified">Simplificado</option>
+                  <option value="exempt">Exonerado</option>
+                </select>
+              </FormField>
+                  </div>
+                  <Switch
+                    label="Zona de beneficio tributario"
+                    checked={!!sunatForm.tax_benefit_zone}
+                    onToggle={() => setSunatForm((f) => ({ ...f, tax_benefit_zone: !f.tax_benefit_zone }))}
+                  />
+                </CreateSection>
+
+                <CreateSection icon={<KeyRound size={16} />} title="Credenciales">
               {sunatForm.send_mode === 'pse' ? (
                 <>
                   <FormField label="Proveedor PSE">
@@ -2378,6 +2419,7 @@ export default function TenantsPage() {
                     <FormField label="Usuario PSE">
                       <input
                         value={sunatForm.pse_user ?? ''}
+                      autoComplete="off"
                         onChange={(e) => setSunatForm((f) => ({ ...f, pse_user: e.target.value }))}
                         placeholder="Usuario de credenciales ValidaPSE"
                         className={inputClass}
@@ -2388,78 +2430,57 @@ export default function TenantsPage() {
                     <input
                       type="password"
                       value={psePasswordInput}
+                      autoComplete="new-password"
                       onChange={(e) => setPsePasswordInput(e.target.value)}
                       placeholder={
                         sunatTenant.config.pse_token_configured
-                          ? 'Configurado en facturador (vacío = no cambiar)'
-                          : 'Token de acceso (credencial CPE del PSE)'
+                          ? 'Guardado (vacío = no cambiar)'
+                          : 'Token de acceso del PSE'
                       }
                       className={inputClass}
                     />
                   </FormField>
-                  {(sunatForm.fiscal_provider ?? sunatForm.pse_provider ?? 'validapse') === 'pseapp' ? (
-                    <div className="col-span-full bg-slate-50 border border-slate-100 rounded-lg px-3 py-2 text-xs text-slate-600 space-y-1">
-                      <p>
-                        Nuestro PSE autentica solo con <span className="font-mono">Authorization: Bearer TOKEN</span> — no
-                        usa un usuario separado. El token es la credencial CPE que el PSE genera por cada RUC/emisor.
-                      </p>
-                      <p>
-                        La URL del API (<span className="font-mono">pse.tukifac.com</span>) se configura automáticamente.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="col-span-full bg-slate-50 border border-slate-100 rounded-lg px-3 py-2 text-xs text-slate-600 space-y-1">
-                      <p>
-                        ValidaPSE autentica con <span className="font-mono">Authorization: Bearer TOKEN</span>.
-                        La contraseña del panel es el token de acceso; el usuario se guarda para referencia.
-                      </p>
-                      <p>
-                        La URL del API (<span className="font-mono">app.validapse.com</span>) se configura automáticamente.
-                      </p>
-                    </div>
-                  )}
+                  <p className="text-xs text-slate-500">
+                    La URL del API se configura sola (
+                    <span className="font-mono">
+                      {(sunatForm.fiscal_provider ?? sunatForm.pse_provider ?? 'validapse') === 'pseapp' ? 'pse.tukifac.com' : 'app.validapse.com'}
+                    </span>
+                    ).
+                  </p>
+                  <p className="border-t border-slate-100 pt-2 text-xs font-medium text-slate-500">
+                    SOL (opcional): valida en SUNAT si el PSE no responde.
+                  </p>
                 </>
               ) : null}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="flex items-center justify-between col-span-full">
-                <label className="text-sm font-medium text-slate-700">Facturación electrónica habilitada</label>
-                <button
-                  type="button"
-                  onClick={() => setSunatForm((f) => ({ ...f, sunat_enabled: !f.sunat_enabled }))}
-                  className={`relative inline-flex rounded-full transition-colors flex-shrink-0 ${sunatForm.sunat_enabled ? 'bg-blue-600' : 'bg-slate-200'}`}
-                  style={{ height: '22px', width: '40px' }}
-                >
-                  <span
-                    className={`absolute top-0.5 bg-white rounded-full shadow transition-transform ${sunatForm.sunat_enabled ? 'translate-x-[19px]' : 'translate-x-0.5'}`}
-                    style={{ width: '18px', height: '18px' }}
-                  />
-                </button>
-              </div>
-              <FormField label="Ambiente SUNAT">
-                {normalizeSunatEnvMode(sunatTenant.config.sunat_env_mode) === 'production' ? (
-                  <div className={`${inputClass} bg-slate-50 text-emerald-700 font-medium`}>Producción (bloqueado)</div>
-                ) : (
-                  <select
-                    value={normalizeSunatEnvMode(sunatForm.sunat_env_mode)}
-                    onChange={(e) =>
-                      setSunatForm((f) => ({
-                        ...f,
-                        sunat_env_mode: e.target.value as 'demo' | 'production',
-                      }))
-                    }
-                    className={inputClass}
-                  >
-                    <option value="demo">Pruebas</option>
-                    <option value="production">Producción</option>
-                  </select>
-                )}
+              <FormField label="Usuario SOL">
+                <input
+                  value={sunatForm.sunat_sol_user ?? ''}
+                  autoComplete="off"
+                  onChange={(e) => setSunatForm((f) => ({ ...f, sunat_sol_user: e.target.value }))}
+                  placeholder={sunatTenant.config.ruc ? `${sunatTenant.config.ruc}MODDATOS` : 'RUCMODDATOS'}
+                  className={inputClass}
+                />
+              </FormField>
+              <FormField label="Clave SOL">
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={sunatForm.sunat_sol_pass ?? ''}
+                  onChange={(e) => setSunatForm((f) => ({ ...f, sunat_sol_pass: e.target.value }))}
+                  placeholder={
+                    sunatTenant.config.sol_configured
+                      ? 'Guardada (vacío = no cambiar)'
+                      : sunatForm.send_mode === 'pse' ? 'Solo para validar en SUNAT' : '••••••••'
+                  }
+                  className={inputClass}
+                />
               </FormField>
               {normalizeSunatEnvMode(sunatForm.sunat_env_mode) === 'production' ? (
                 <>
                   <FormField label="Client ID SUNAT API">
                     <input
                       value={sunatForm.gre_client_id ?? ''}
+                      autoComplete="off"
                       onChange={(e) => setSunatForm((f) => ({ ...f, gre_client_id: e.target.value }))}
                       placeholder={
                         sunatTenant.config.gre_client_configured
@@ -2473,10 +2494,11 @@ export default function TenantsPage() {
                     <input
                       type="password"
                       value={greClientSecretInput}
+                      autoComplete="new-password"
                       onChange={(e) => setGreClientSecretInput(e.target.value)}
                       placeholder={
                         sunatTenant.config.gre_client_configured
-                          ? 'Configurado en facturador (vacío = no cambiar)'
+                          ? 'Guardado (vacío = no cambiar)'
                           : 'OAuth Client Secret SUNAT API'
                       }
                       className={inputClass}
@@ -2484,98 +2506,16 @@ export default function TenantsPage() {
                   </FormField>
                 </>
               ) : null}
-              {sunatForm.send_mode !== 'pse' ? (
-                <>
-                  <FormField label="Usuario SOL">
-                    <input
-                      value={sunatForm.sunat_sol_user ?? ''}
-                      onChange={(e) => setSunatForm((f) => ({ ...f, sunat_sol_user: e.target.value }))}
-                      placeholder={sunatTenant.config.ruc ? `${sunatTenant.config.ruc}MODDATOS` : 'RUCMODDATOS'}
-                      className={inputClass}
-                    />
-                  </FormField>
-                  <FormField label="Clave SOL (opcional, dejar vacío para no cambiar)">
-                    <input
-                      type="password"
-                      value={sunatForm.sunat_sol_pass ?? ''}
-                      onChange={(e) => setSunatForm((f) => ({ ...f, sunat_sol_pass: e.target.value }))}
-                      placeholder={
-                        sunatTenant.config.sol_configured
-                          ? 'Configurado en facturador (vacío = no cambiar)'
-                          : '••••••••'
-                      }
-                      className={inputClass}
-                    />
-                  </FormField>
-                </>
-              ) : null}
-              {sunatForm.send_mode === 'pse' ? (
-                <>
-                  <div className="col-span-full bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 text-xs text-amber-800">
-                    Credenciales SOL <span className="font-medium">opcionales</span>: habilitan validar el
-                    comprobante directamente en SUNAT cuando el PSE no responde. No reemplazan las credenciales del PSE.
-                  </div>
-                  <FormField label="Usuario SOL (opcional)">
-                    <input
-                      value={sunatForm.sunat_sol_user ?? ''}
-                      onChange={(e) => setSunatForm((f) => ({ ...f, sunat_sol_user: e.target.value }))}
-                      placeholder={sunatTenant.config.ruc ? `${sunatTenant.config.ruc}MODDATOS` : 'RUCMODDATOS'}
-                      className={inputClass}
-                    />
-                  </FormField>
-                  <FormField label="Clave SOL (opcional)">
-                    <input
-                      type="password"
-                      value={sunatForm.sunat_sol_pass ?? ''}
-                      onChange={(e) => setSunatForm((f) => ({ ...f, sunat_sol_pass: e.target.value }))}
-                      placeholder={
-                        sunatTenant.config.sol_configured
-                          ? 'Configurado en facturador (vacío = no cambiar)'
-                          : 'Solo si desea validar en SUNAT'
-                      }
-                      className={inputClass}
-                    />
-                  </FormField>
-                </>
-              ) : null}
-              <FormField label="Tasa IGV (%)">
-                <input
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={sunatForm.tax_rate ?? 18}
-                  onChange={(e) => setSunatForm((f) => ({ ...f, tax_rate: Number(e.target.value) }))}
-                  className={inputClass}
-                />
-              </FormField>
-              <FormField label="Régimen IGV">
-                <select
-                  value={sunatForm.igv_regime ?? 'standard'}
-                  onChange={(e) => setSunatForm((f) => ({ ...f, igv_regime: e.target.value }))}
-                  className={inputClass}
-                >
-                  <option value="standard">General</option>
-                  <option value="simplified">Simplificado</option>
-                  <option value="exempt">Exonerado</option>
-                </select>
-              </FormField>
-              <div className="flex items-center justify-between col-span-full">
-                <label className="text-sm font-medium text-slate-700">Zona de beneficio tributario</label>
-                <button
-                  type="button"
-                  onClick={() => setSunatForm((f) => ({ ...f, tax_benefit_zone: !f.tax_benefit_zone }))}
-                  className={`relative inline-flex rounded-full transition-colors flex-shrink-0 ${sunatForm.tax_benefit_zone ? 'bg-blue-600' : 'bg-slate-200'}`}
-                  style={{ height: '22px', width: '40px' }}
-                >
-                  <span
-                    className={`absolute top-0.5 bg-white rounded-full shadow transition-transform ${sunatForm.tax_benefit_zone ? 'translate-x-[19px]' : 'translate-x-0.5'}`}
-                    style={{ width: '18px', height: '18px' }}
-                  />
-                </button>
-              </div>
-            </div>
+                </CreateSection>
+
+                <CreateSection icon={<FileKey size={16} />} title={sunatForm.send_mode !== 'pse' ? 'Certificado y logo' : 'Logo'}>
             {sunatForm.send_mode !== 'pse' ? (
-              <div className="pt-3 border-t border-slate-100 space-y-3">
+              <>
+                {sunatTenant.config.certificate_file ? (
+                  <p className="break-all rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                    Certificado actual: <span className="font-mono">{sunatTenant.config.certificate_file}</span>
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap gap-4 text-sm">
                   <label className="inline-flex items-center gap-2 cursor-pointer">
                     <input
@@ -2598,14 +2538,13 @@ export default function TenantsPage() {
                     Archivos PEM
                   </label>
                 </div>
-                <div className="flex flex-wrap gap-4">
-                  {certInputMode === 'pfx' ? (
-                    <>
+                {certInputMode === 'pfx' ? (
+                  <>
                       <FormField label="Certificado .pfx / .p12">
                     <input
                       type="file"
                       accept=".pfx,.p12"
-                      className="text-sm text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
+                      className="block w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                       onChange={async (e) => {
                         const f = e.target.files?.[0]
                         if (!f) return
@@ -2618,10 +2557,11 @@ export default function TenantsPage() {
                     />
                     {syncPfxBase64 && <span className="text-xs text-emerald-600 ml-1">✓</span>}
                   </FormField>
-                  <FormField label="Contraseña PFX (solo si reemplaza certificado)">
+                  <FormField label="Contraseña del PFX">
                     <input
                       type="password"
                       value={certPasswordInput}
+                      autoComplete="new-password"
                       onChange={(e) => setCertPasswordInput(e.target.value)}
                       placeholder={
                         sunatTenant.config.certificate_configured
@@ -2631,14 +2571,14 @@ export default function TenantsPage() {
                       className={inputClass}
                     />
                   </FormField>
-                    </>
-                  ) : (
-                    <>
-                  <FormField label="Clave privada .pem (opcional si sube PEM combinado)">
+                  </>
+                ) : (
+                  <>
+                  <FormField label="Clave privada .pem (opcional)">
                     <input
                       type="file"
                       accept=".pem"
-                      className="text-sm text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
+                      className="block w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                       onChange={async (e) => {
                         const f = e.target.files?.[0]
                         if (!f) return
@@ -2651,11 +2591,11 @@ export default function TenantsPage() {
                     />
                     {syncPrivateKeyBase64 && <span className="text-xs text-emerald-600 ml-1">✓</span>}
                   </FormField>
-                  <FormField label="Certificado .pem (combinado o solo certificado)">
+                  <FormField label="Certificado .pem">
                     <input
                       type="file"
                       accept=".pem"
-                      className="text-sm text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
+                      className="block w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                       onChange={async (e) => {
                         const f = e.target.files?.[0]
                         if (!f) return
@@ -2668,17 +2608,16 @@ export default function TenantsPage() {
                     />
                     {syncCertBase64 && <span className="text-xs text-emerald-600 ml-1">✓</span>}
                   </FormField>
-                    </>
-                  )}
-                </div>
-              </div>
+                  </>
+                )}
+                <div className="border-t border-slate-100" />
+              </>
             ) : null}
-            <div className="pt-3 border-t border-slate-100">
-              <FormField label="Logo .png (para PDF)">
+              <FormField label="Logo .png para el PDF">
                 <input
                   type="file"
                   accept=".png,image/png"
-                  className="text-sm text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
+                  className="block w-full text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
                   onChange={(e) => {
                     const f = e.target.files?.[0]
                     if (!f) return
@@ -2697,24 +2636,25 @@ export default function TenantsPage() {
                   </p>
                 ) : null}
               </FormField>
+                </CreateSection>
+              </div>
             </div>
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2">
+
+            <div className="sticky -bottom-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-6 py-3">
               <button
                 type="button"
                 onClick={handleTestFiscalConnection}
                 disabled={testingConnection || savingSunat}
-                className="px-4 py-2 border border-slate-200 rounded-lg text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                className={btnSecondary}
               >
                 {testingConnection ? 'Probando...' : 'Probar conexión'}
               </button>
-              <button
-                type="button"
-                onClick={handleSaveSunat}
-                disabled={savingSunat}
-                className={btnPrimary}
-              >
-                {savingSunat ? 'Guardando...' : 'Guardar configuración'}
-              </button>
+              <div className="flex gap-3">
+                <button type="button" onClick={() => setSunatTenant(null)} className={btnSecondary}>Cancelar</button>
+                <button type="button" onClick={handleSaveSunat} disabled={savingSunat} className={btnPrimary}>
+                  {savingSunat ? 'Guardando...' : 'Guardar configuración'}
+                </button>
+              </div>
             </div>
           </div>
         ) : null}
@@ -2770,6 +2710,26 @@ function SectionTitle({ icon, title, hint }: { icon: React.ReactNode; title: str
       {title}
       {hint && <span className="ml-auto text-xs font-normal text-slate-400">{hint}</span>}
     </h3>
+  )
+}
+
+function Switch({ label, checked, onToggle }: { label: string; checked: boolean; onToggle: () => void }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm font-medium text-slate-700">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={onToggle}
+        className={`relative inline-flex h-[22px] w-10 flex-shrink-0 rounded-full transition-colors ${checked ? 'bg-blue-600' : 'bg-slate-200'}`}
+      >
+        <span
+          className={`absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-[19px]' : 'translate-x-0.5'}`}
+        />
+      </button>
+    </div>
   )
 }
 
