@@ -36,7 +36,7 @@ const emptyForm = (carrierId: number | null): OrderInput => ({
 function fromView(o: OrderView): OrderInput {
   return {
     customer_id: o.customer_id, customer_name: o.customer_name, customer_doc_type: o.customer_doc_type || 'DNI',
-    customer_doc_number: o.customer_doc_number, contact_doc_type: o.contact_doc_type || 'DNI', contact_dni: o.contact_dni, contact_name: o.contact_name ?? '', customer_phone: o.customer_phone, save_customer: false,
+    customer_doc_number: o.customer_doc_number, contact_doc_type: o.contact_doc_type || 'DNI', contact_dni: o.contact_dni, contact_name: o.contact_name ?? '', customer_phone: o.customer_phone, save_customer: true,
     sale_type: o.sale_type, order_date: toDateInput(o.order_date), billing_doc_type: o.billing_doc_type || 'ninguno', notes: o.notes,
     items: o.items.map((i) => ({
       line_type: i.line_type, product_id: i.product_id, combo_id: i.combo_id, description: i.description, plan_months: i.plan_months,
@@ -259,7 +259,7 @@ export default function OrderEditor({ open, onClose, orderId, onSaved }: Props) 
   const pickCustomer = (c: EquipCustomerRow) => {
     setForm((f) => ({
       ...f, customer_id: c.id, customer_name: c.name, customer_doc_type: c.doc_type, customer_doc_number: c.doc_number ?? '',
-      contact_doc_type: 'DNI', contact_dni: c.contact_dni, contact_name: '', customer_phone: c.phone, save_customer: false,
+      contact_doc_type: 'DNI', contact_dni: c.contact_dni, contact_name: '', customer_phone: c.phone, save_customer: true,
     }))
     setOtherPickup(!!c.contact_dni)
     setSearch(''); setFound([])
