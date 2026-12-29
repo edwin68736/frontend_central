@@ -97,7 +97,11 @@ export default function OrderEditor({ open, onClose, orderId, onSaved }: Props) 
         if (orderId) {
           const o = await equiposOrders.getOrder(orderId)
           if (!alive) return
-          setForm(fromView(o)); setStatus(o.status); setOtherPickup(!!(o.contact_dni || o.contact_name))
+          const view = fromView(o)
+          const sh = view.shipment
+          // Pedidos guardados sin origen: se propone el de por defecto del transportista.
+          if (sh && sh.delivery_mode === 'agencia' && !sh.origin_agency_id) sh.origin_agency_id = ca.find((x) => x.id === sh.carrier_id)?.default_origin_agency_id ?? null
+          setForm(view); setStatus(o.status); setOtherPickup(!!(o.contact_dni || o.contact_name))
           setManualAgency(!o.shipment?.destination_agency_id && !!o.shipment?.destination_agency)
         } else {
           {
@@ -148,6 +152,8 @@ export default function OrderEditor({ open, onClose, orderId, onSaved }: Props) 
   const agOptions = useMemo(() => agencies
     .filter((a) => !selDep || (a.department === selDep && (!selProv || a.province === selProv) && (!selDist || a.district === selDist)))
     .map((a) => ({ value: a.id, label: a.name, hint: [a.district, a.province, a.department].filter(Boolean).join(' · ') + (a.address ? ` — ${a.address}` : '') })), [agencies, selDep, selProv, selDist])
+  const originOptions = useMemo(() => agencies
+    .map((a) => ({ value: a.id, label: a.name, hint: [a.district, a.province, a.department].filter(Boolean).join(' · ') + (a.address ? ` — ${a.address}` : '') })), [agencies])
   const pickAgency = (id: number | null) => {
     const a = agencies.find((x) => x.id === id)
     if (!a) return setShip({ destination_agency_id: null, destination_agency: '' })
@@ -618,6 +624,14 @@ export default function OrderEditor({ open, onClose, orderId, onSaved }: Props) 
                     {hasAgencies && <button type="button" className="text-[11px] text-indigo-600 hover:underline mt-0.5" onClick={() => setManualAgency(false)}>Elegir de la lista de agencias</button>}
                   </div>
                 </>
+              )}
+              {isAgency && hasAgencies && (
+                <div className="col-span-2">
+                  <label className={LABEL}>Agencia de origen</label>
+                  <SearchSelect ariaLabel="Agencia de origen" value={form.shipment?.origin_agency_id} placeholder="Elegir agencia…" searchPlaceholder="Buscar agencia…" clearable
+                    options={originOptions} onChange={(v) => setShip({ origin_agency_id: v ? Number(v) : null })} />
+                  {!carrier?.default_origin_agency_id && <p className="text-[11px] text-slate-500 mt-0.5">Para que salga elegida sola, marca con la estrella una agencia en Transportistas → Agencias.</p>}
+                </div>
               )}
             </div>
             {/* La guía, el flete y el despacho programado ya no se piden al armar el pedido: se registran después (Datos de envío / Shalom). */}
