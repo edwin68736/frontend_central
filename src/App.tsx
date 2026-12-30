@@ -39,6 +39,13 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />
 }
 
+/** Quien no ve el dashboard pero sí prospectos (un vendedor) cae en Altas, no en «Acceso denegado». */
+function DashboardRoute() {
+  const { hasPermission } = useAuth()
+  if (!hasPermission('dashboard.view') && hasPermission('prospectos.view')) return <Navigate to="/altas" replace />
+  return <RequirePermission permission="dashboard.view"><DashboardPage /></RequirePermission>
+}
+
 function AppRoutes() {
   const { isAuthenticated } = useAuth()
   return (
@@ -57,10 +64,10 @@ function AppRoutes() {
         {/* Cada ruta declara su permiso — 401 (sesión inválida) ya se resolvió en RequireAuth
             arriba; lo que RequirePermission cubre es 403 (sesión válida, sin el permiso), y
             nunca redirige: muestra una pantalla de acceso denegado en el propio lugar (Fase 9 §3). */}
-        <Route path="/dashboard" element={<RequirePermission permission="dashboard.view"><DashboardPage /></RequirePermission>} />
+        <Route path="/dashboard" element={<DashboardRoute />} />
         <Route path="/tenants" element={<RequirePermission permission="empresas.view"><TenantsPage /></RequirePermission>} />
         <Route path="/vencimientos" element={<RequirePermission permission="empresas.view"><VencimientosPage /></RequirePermission>} />
-        <Route path="/altas" element={<RequirePermission permission="empresas.view"><AltasPage /></RequirePermission>} />
+        <Route path="/altas" element={<RequirePermission permission={['prospectos.view', 'empresas.view']}><AltasPage /></RequirePermission>} />
         <Route path="/reportes" element={<RequirePermission permission="empresas.view"><ReportesPage /></RequirePermission>} />
         <Route path="/empresas-facturador" element={<RequirePermission permission="facturador.view"><EmpresasFacturadorPage /></RequirePermission>} />
         <Route path="/empresas-sunat" element={<Navigate to="/empresas-facturador" replace />} />

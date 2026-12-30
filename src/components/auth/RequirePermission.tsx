@@ -13,12 +13,13 @@ export default function RequirePermission({
   children,
   fallbackMessage,
 }: {
-  permission: string
+  /** Con varios, basta tener uno. */
+  permission: string | string[]
   children: ReactNode
   fallbackMessage?: string
 }) {
   const { hasPermission } = useAuth()
-  if (!hasPermission(permission)) {
+  if (![permission].flat().some((p) => hasPermission(p))) {
     return <Forbidden message={fallbackMessage} />
   }
   return <>{children}</>

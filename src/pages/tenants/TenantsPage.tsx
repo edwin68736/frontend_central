@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { useForm } from 'react-hook-form'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, Link } from 'react-router-dom'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { toast } from 'sonner'
@@ -42,6 +42,8 @@ import Spinner from '@/components/ui/Spinner'
 import PaginationBar from '@/components/ui/PaginationBar'
 import type { PerPageOption } from '@/services/pagination'
 import { TenantProfileModal } from './TenantProfileModal'
+import { prospectsService, type Prospect } from '@/services/prospects.service'
+import { cycleName, FORM_LABELS, PAYMENT_LABELS, RUBRO_LABELS } from '@/pages/altas/prospectLabels'
 import { CERTIFICATE_LABELS, DEFAULT_CHANNELS, ENTRY_TYPE_LABELS, TAX_REGIME_LABELS, TRAINING_LABELS } from './entryTypes'
 import { RecipesToggle } from './RecipesToggle'
 import { WeeklyNoticePreviewToggle } from './WeeklyNoticePreviewToggle'
@@ -759,6 +761,55 @@ export default function TenantsPage() {
     return { matched, modules, moduleKeys, restaurantExtra }
   }, [saasPlans, moduleCatalog, createPlanValue, createRubroValue])
 
+  /** Prospecto que se está activando desde Altas: usa este mismo formulario. */
+  const [activating, setActivating] = useState<Prospect | null>(null)
+  const prospectToActivate = (location.state as { activateProspect?: Prospect })?.activateProspect
+  useEffect(() => {
+    if (!prospectToActivate) return
+    const p = prospectToActivate
+    createForm.reset({
+      name: p.business_name,
+      ruc: /^\d{11}$/.test(p.document) ? p.document : '',
+      phone: p.phone,
+      plan: p.plan_name.toLowerCase(),
+      rubro: p.rubro,
+      taxpayer_regime: 'general',
+      subscription_months: (p.months || 1) as 1 | 3 | 6 | 12,
+      subscription_bonus_months: 0,
+    })
+    setCreateFicha({ ...EMPTY_CREATE_FICHA, seller: p.seller_name, contact_phone: p.phone })
+    setActivating(p)
+    setShowCreate(true)
+    navigate('/tenants', { replace: true, state: {} })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prospectToActivate])
+
+  // Los planes cargan después que el formulario: sin esto el contrato captado queda sin elegir.
+  useEffect(() => {
+    if (activating?.plan_name && saasPlans.length > 0) createForm.setValue('plan', activating.plan_name.toLowerCase())
+  }, [saasPlans, activating, createForm])
+
+  const closeCreate = () => {
+    setShowCreate(false)
+    if (!activating) return
+    // Lo precargado no debe quedar para la siguiente «Nueva empresa».
+    setActivating(null)
+    createForm.reset({ plan: '', subscription_months: 1, subscription_bonus_months: 0, rubro: 'general', taxpayer_regime: 'general', name: '', ruc: '', phone: '' })
+    setCreateFicha(EMPTY_CREATE_FICHA)
+    setCreateUbigeo({ regionId: '', provinciaId: '', distritoId: '' })
+    resetPaymentFields()
+  }
+
+  const canSeeProspects = hasPermission('prospectos.view')
+  const [pendingProspects, setPendingProspects] = useState(0)
+  useEffect(() => {
+    if (!canSeeProspects) return
+    prospectsService
+      .list({ status: 'pending', per_page: 10 })
+      .then((r) => setPendingProspects(r.counts.pending))
+      .catch(() => {})
+  }, [canSeeProspects])
+
   const onCreateSubmit = async (data: CreateForm) => {
     // createUbigeo vive fuera de react-hook-form (UbigeoSelects no es un input estándar), así
     // que no lo valida el resolver de Zod — se valida acá antes de enviar. Sin esto, un tenant
@@ -773,17 +824,26 @@ export default function TenantsPage() {
         const m = Number((data as CreateForm & { subscription_months?: number }).subscription_months)
         return Number.isFinite(m) && m >= 1 ? m : 1
       })()
-      const { tenant, billingCycleId } = await tenantsService.create({
+      const tenantInput: CreateTenantInput = {
         ...(data as CreateTenantInput),
         address: data.address ?? '',
         ubigeo: createUbigeo.distritoId || undefined,
         subscription_months: months,
         subscription_bonus_months: months === 12 ? createBonus : 0,
-      })
-      toast.success('Empresa creada correctamente')
+      }
+      const { tenant, billingCycleId } = activating
+        ? await prospectsService.activate(activating.id, {
+            tenant: tenantInput,
+            channel: createFicha.channel,
+            contact_name: createFicha.contact_name,
+            contact_phone: createFicha.contact_phone,
+          })
+        : await tenantsService.create(tenantInput)
+      toast.success(activating ? 'Empresa activada' : 'Empresa creada correctamente')
 
       // Como el pago, la ficha va después del alta y su fallo no la deshace.
-      if (Object.values(createFicha).some((v) => v.trim())) {
+      // Al activar, el servidor ya guardó la ficha.
+      if (!activating && Object.values(createFicha).some((v) => v.trim())) {
         try {
           await tenantsService.saveProfile(tenant.id, createFicha)
           fetchProfileOptions()
@@ -819,6 +879,11 @@ export default function TenantsPage() {
       resetPaymentFields()
       setCreateFicha(EMPTY_CREATE_FICHA)
       setCreateUbigeo({ regionId: '', provinciaId: '', distritoId: '' })
+      if (activating) {
+        setActivating(null)
+        navigate('/altas')
+        return
+      }
       fetchTenants()
     } catch (err: unknown) {
       toast.error(
@@ -1215,19 +1280,33 @@ export default function TenantsPage() {
   /* ─── render ────────────────────────────────────── */
   return (
     <div className="space-y-6">
+      {pendingProspects > 0 && (
+        <Link
+          to="/altas"
+          className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800 hover:bg-amber-100"
+        >
+          <span>
+            Hay <strong>{pendingProspects}</strong> {pendingProspects === 1 ? 'prospecto' : 'prospectos'} por activar.
+          </span>
+          <span className="font-medium whitespace-nowrap">Ver en Altas →</span>
+        </Link>
+      )}
+
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Empresas</h1>
           <p className="text-slate-500 text-sm mt-1">Gestión de tenants del sistema</p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowCreate(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
-          >
-            <Plus size={16} />
-            Nueva empresa
-          </button>
+          {hasPermission('empresas.create') && (
+            <button
+              onClick={() => setShowCreate(true)}
+              className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium transition-colors"
+            >
+              <Plus size={16} />
+              Nueva empresa
+            </button>
+          )}
         </div>
       </div>
 
@@ -1625,12 +1704,25 @@ export default function TenantsPage() {
       )}
 
       {/* ── Modal: Create ─────────────────────────────────── */}
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Nueva empresa" maxWidth="max-w-6xl">
+      <Modal open={showCreate} onClose={closeCreate} title={activating ? `Activar empresa — ${activating.business_name}` : 'Nueva empresa'} maxWidth="max-w-6xl">
         {/* Etiquetas y campos con el mismo tamaño en las tres columnas (incluido el ubigeo). */}
         <form
           onSubmit={createForm.handleSubmit(onCreateSubmit)}
           className="-mx-6 -my-4 bg-slate-50 [&_label]:text-xs [&_label]:font-medium [&_label]:text-slate-600 [&_select]:h-[38px] [&_input:not([type=checkbox]):not([type=file])]:h-[38px]"
         >
+          {activating && (
+            <div className="mx-3 mt-3 rounded-lg border border-blue-100 bg-blue-50 px-4 py-2 text-xs text-slate-700">
+              <p>
+                <strong>Captado en Altas:</strong> contrato {activating.plan_name || 'sin definir'} · plan {cycleName(activating.months)} ·{' '}
+                {RUBRO_LABELS[activating.rubro]} · pago {PAYMENT_LABELS[activating.payment_status].toLowerCase()} · formulario{' '}
+                {FORM_LABELS[activating.form_status].toLowerCase()}. Puedes cambiar plan y rubro aquí: ese registro no se modifica.
+              </p>
+              {(activating.payment_status === 'pending' || activating.form_status !== 'received') && (
+                <p className="text-amber-700 mt-1">Tiene conformidad pendiente. Puedes activarla igual.</p>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 p-3">
             <CreateSection icon={<Building2 size={16} />} title="Empresa">
             <FormField label="RUC" error={createForm.formState.errors.ruc?.message}>
@@ -1786,10 +1878,14 @@ export default function TenantsPage() {
               </div>
             {/* Cobro en el mismo paso. Opcional a propósito: el alta no depende de esto. */}
             <div className="rounded-lg border border-slate-200 p-3 space-y-3">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" className="shrink-0" checked={payNow} onChange={e => setPayNow(e.target.checked)} />
-                <span className="text-sm font-medium text-slate-700">Registrar el pago ahora</span>
-              </label>
+              {hasPermission('pagos.approve') ? (
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" className="shrink-0" checked={payNow} onChange={e => setPayNow(e.target.checked)} />
+                  <span className="text-sm font-medium text-slate-700">Registrar el pago ahora</span>
+                </label>
+              ) : (
+                <p className="text-xs text-slate-500">El pago lo registra después quien tenga permiso de Pagos; el cobro queda pendiente.</p>
+              )}
 
               {payNow && (
                 <div className="space-y-3">
@@ -1922,7 +2018,7 @@ export default function TenantsPage() {
             <FormField label="Contraseña *" error={createForm.formState.errors.admin_password?.message}>
               <input {...createForm.register('admin_password')} type="password" placeholder="••••••••" className={inputClass} />
             </FormField>
-              {hasPermission('empresas.update') && (
+              {(activating || hasPermission('empresas.update')) && (
                 <>
                   <SectionTitle icon={<Users size={16} />} title="Datos comerciales" hint="Opcional" />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1939,6 +2035,8 @@ export default function TenantsPage() {
                           maxLength={f.max}
                           list={'list' in f ? f.list : undefined}
                           value={createFicha[f.key]}
+                          // El vendedor de un prospecto ya está definido.
+                          disabled={!!activating && f.key === 'seller'}
                           onChange={(e) => setCreateFicha((prev) => ({ ...prev, [f.key]: e.target.value }))}
                         />
                       </FormField>
@@ -1956,9 +2054,9 @@ export default function TenantsPage() {
           </div>
 
           <div className="sticky -bottom-4 flex justify-end gap-3 border-t border-slate-200 bg-white px-6 py-3">
-            <button type="button" onClick={() => setShowCreate(false)} className={btnSecondary}>Cancelar</button>
+            <button type="button" onClick={closeCreate} className={btnSecondary}>Cancelar</button>
             <button type="submit" disabled={createForm.formState.isSubmitting} className={btnPrimary}>
-              {createForm.formState.isSubmitting ? 'Creando...' : 'Crear empresa'}
+              {createForm.formState.isSubmitting ? 'Creando...' : activating ? 'Activar empresa' : 'Crear empresa'}
             </button>
           </div>
         </form>

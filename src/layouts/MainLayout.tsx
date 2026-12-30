@@ -38,7 +38,7 @@ const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, permission: 'dashboard.view' },
   { to: '/tenants', label: 'Empresas', icon: Building2, permission: 'empresas.view' },
   { to: '/vencimientos', label: 'Vencimientos', icon: CalendarClock, permission: 'empresas.view' },
-  { to: '/altas', label: 'Altas', icon: ClipboardCheck, permission: 'empresas.view' },
+  { to: '/altas', label: 'Altas', icon: ClipboardCheck, permission: ['prospectos.view', 'empresas.view'] },
   { to: '/reportes', label: 'Reportes', icon: BarChart3, permission: 'empresas.view' },
   { to: '/fleet-migrations', label: 'Migraciones', icon: GitBranch, permission: 'migraciones.view' },
   { to: '/fiscal', label: 'Documentos fiscales', icon: FileStack, permission: 'fiscal.view' },
@@ -64,7 +64,7 @@ export default function MainLayout() {
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const userMenuRef = useRef<HTMLDivElement | null>(null)
 
-  const visibleNavItems = navItems.filter((item) => hasPermission(item.permission))
+  const visibleNavItems = navItems.filter((item) => [item.permission].flat().some((p) => hasPermission(p)))
 
   const handleLogout = () => {
     logout()
